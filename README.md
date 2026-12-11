@@ -1,294 +1,275 @@
-# jarvis-desktop
+<div align="center">
 
-A local personal assistant for macOS (Apple Silicon) and Windows. An animated orb floats on the desktop; clicking it opens a chat panel. Requests are routed to local language models through Ollama, so nothing leaves the machine. An optional voice daemon adds a wake word, speech-to-text and speech output.
+# Jarvis Desktop
 
-## Features
+**A private, local AI assistant for macOS and Windows, with voice, tools and a daily briefing.**
 
-- Chat panel with model routing: a small model for quick answers and a larger one for heavy requests (see [ADR 0001](docs/adr/0001-local-model-strategy.md) and [ADR 0002](docs/adr/0002-heavy-lane-local-7b-no-cloud.md))
-- Automatic local reasoning for analysis, planning, comparisons, coding and multi-step tasks; tool failures can escalate to the reasoning model (see [ADR 0005](docs/adr/0005-automatic-reasoning.md)). Thinking is kept separate from the spoken answer.
-- [Tool extensions](docs/werkzeug-erweiterungen.md): browser element snapshots, Git/GitHub, structured pytest/file checks, configured SSH/Pi diagnostics, CSV/Excel analysis, charts, PDF/Word/Excel output, Mac Accessibility, saved workflows and general stdio MCP servers. Optional packages: `pip install -r requirements-tools.txt`.
-- Voice interface: wake word (openWakeWord), German speech-to-text (faster-whisper), text-to-speech (edge-tts), barge-in and follow-up conversation
-- Browser control through the `chrome-devtools-mcp` server, using a separate Chrome profile
-- Daily briefing: open GitHub issues, unread Gmail (read-only), weather and system status
-- Orb rendered on canvas, with parameters configurable in `config.yaml`
-- **Tool control** (text and voice): terminal commands and scripts, files and folders, opening apps, system info, with bounded multi-step tasks. Deletions, admin commands and writes outside the workspace are shown in the UI and need an explicit confirmation bound to that exact action
-- **Memory**: facts and notes in SQLite (save / search / correct / forget)
-- **Document knowledge**: MarkItDown → FastEmbed (multilingual) → Chroma, answers cite file and location
-- **Reminders**: APScheduler 3.x with persistent storage, Europe/Berlin, missed ones reported on next start
-- **Research with sources**, **local maths** (SymPy), **screen OCR** (Apple Vision on macOS)
-- **Integrations** (each off by default): Google Calendar, Spotify, Home Assistant, Telegram, Discord
+![Platforms](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
+![Python](https://img.shields.io/badge/python-3.11%E2%80%933.13-blue)
+![LLM](https://img.shields.io/badge/LLM-Ollama%20%28local%29-black)
+![Language](https://img.shields.io/badge/UI-Deutsch-red)
 
-## Requirements
+</div>
 
-- macOS 13+ (Apple Silicon recommended) **or** Windows 10/11 with the WebView2 runtime. Linux is not supported.
-- 8 GB RAM or more; the model profile adapts to the machine (see below)
-- Python 3.11 (Windows) · 3.11–3.13 (macOS; 3.12 verified). The setup offers to install it.
-- [Ollama](https://ollama.com) on `127.0.0.1:11434`. The setup offers to install it and downloads the models after asking.
-- Node.js and Chrome for browser control (optional)
+An animated orb sits on your desktop. Click it to open a chat panel; say "Hey Jarvis" to talk to it.
+Requests are handled by local language models through [Ollama](https://ollama.com). Conversations,
+documents and memory stay on your machine. Jarvis answers in German and addresses you as "Sir".
 
-### Model profiles
+---
 
-`profile: auto` picks a tier from the detected hardware: unified memory on Apple Silicon, Nvidia VRAM (`nvidia-smi`) plus RAM on Windows. Without a usable GPU the tier is capped at `small`.
+## Contents
 
-| Tier | Models | Download | Meant for |
-|---|---|---|---|
-| `lite` | `qwen2.5:3b` | ~1.9 GB | 8 GB memory, older or weak machines |
-| `small` | `qwen2.5:7b` | ~4.7 GB | Mac 12–23 GB · Nvidia 6–11 GB · no GPU with 16 GB RAM or more |
-| `mid` | `qwen2.5:14b` | ~9 GB | Mac 24–39 GB · Nvidia 12–23 GB |
-| `large` | `gemma4:26b` (chat, tools), `qwen2.5:7b` (quick lane), `qwen4:35b-a3b` (reasoning/heavy) | ~56 GB | Mac 40 GB or more · Nvidia 24 GB or more **and** 48 GB RAM or more |
-| `home` | `qwen2.5:3b`, `qwen2.5:7b` (heavy lane) | ~6.6 GB | Windows, 6 GB Nvidia GPU, cloned voice on the GPU (choose it yourself) |
-| `dev` | `qwen3.5:0.8b` | ~1 GB | development |
+- [Highlights](#highlights)
+- [Quick start](#quick-start)
+- [Requirements](#requirements)
+- [Model tiers](#model-tiers)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [Features in detail](#features-in-detail)
+  - [Daily briefing](#daily-briefing) · [Weather location](#weather-location) · [Voice](#voice) ·
+    [Tools and safety](#tools-and-safety) · [Memory, documents, reminders](#memory-documents-reminders) ·
+    [Automatic reasoning](#automatic-reasoning) · [Integrations](#integrations)
+- [macOS permissions](#macos-permissions)
+- [Privacy](#privacy)
+- [Project layout](#project-layout)
+- [Development](#development)
+- [Documentation](#documentation)
 
-The old names `mac`, `mac-mid` and `mac-small` still work as aliases for `large`, `mid` and `small`.
+---
 
-**Windows PC with the cloned voice (XTTS) on a 6–8 GB Nvidia card:** add `profile: home` to `config.local.yaml`. `auto` would pick `small` (`qwen2.5:7b`, 8k context), which together with XTTS on the GPU overflows the graphics memory. `python -m jarvis_core.doctor` points this out.
+## Highlights
 
-The setup shows the detected hardware and the recommended tier and asks before downloading anything. To pick a different tier, run `./start_jarvis_mac.sh --models --choose` (Windows: `.venv\Scripts\python.exe -m jarvis_core.setup_models --choose`); the choice is stored as `profile:` in `config.local.yaml`. You can also set `profile: …` there by hand and load its models with `./start_jarvis_mac.sh --models`.
+| | |
+|---|---|
+| **Local first** | All language models run on your machine via Ollama. No account and no cloud model needed. |
+| **Sized for your hardware** | Setup detects RAM and GPU and recommends a model tier, from 3B models on small laptops up to 35B models on large machines. |
+| **Voice** | Wake word, German speech recognition, spoken answers, barge-in and follow-up questions. |
+| **Tools with guard rails** | Terminal commands, files, apps, browser control, Git/GitHub, spreadsheets, charts, PDF/Word/Excel output and MCP servers. Risky actions need an explicit confirmation. |
+| **Daily briefing** | Weather at your current location, unread Gmail, open GitHub issues and system status, read aloud on wake-up. |
+| **Memory and documents** | Remembers facts, indexes your documents and answers with file-and-page citations. |
+| **Automatic reasoning** | Complex requests are routed to a reasoning model; its thinking is never read aloud. |
 
-## Setup
-
-**Step-by-step guide (German): [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md)**, covering a new Mac or Windows PC, what to copy over by hand, and troubleshooting.
+## Quick start
 
 ```sh
 git clone https://github.com/FabianLampe/jarvis-desktop.git
-cd jarvis-desktop && git checkout macos-jarvis
+cd jarvis-desktop
+git checkout macos-jarvis
 ```
 
-macOS:
+| macOS | Windows |
+|---|---|
+| `./start_jarvis_mac.sh --setup` | double-click `setup_windows.bat` |
+| `./start_jarvis_mac.sh` to start | `start_jarvis.bat` to start |
 
-```sh
-./start_jarvis_mac.sh --setup
-```
+The setup is interactive and safe to run again. It:
 
-Windows: double-click `setup_windows.bat`.
+1. finds Python (or offers to install it) and creates a private `.venv`;
+2. installs the dependencies, including the voice packages;
+3. creates `.env` and `config.local.yaml` from templates;
+4. installs and starts Ollama, shows the detected hardware and the recommended tier, and downloads the models **after asking**;
+5. requests location access for the weather;
+6. runs the environment check.
 
-Both run the same steps: find (or offer to install) Python → create `.venv` and install `requirements.txt` + `requirements-voice.txt` → create `.env` and `config.local.yaml` → install/start Ollama and, after asking, show the detected hardware and recommended tier, pull the models of the active profile → ask for location access (weather) → run the environment check. Running it again skips what is already there. Everything Python-related goes into `.venv` only; no system upgrades. First use of document search downloads the embedding model (~1 GB, once).
+Nothing outside `.venv` is upgraded. A step-by-step guide in German, including moving to a new
+device and troubleshooting, is in **[docs/EINRICHTUNG.md](docs/EINRICHTUNG.md)**.
 
-### Per-device settings: `config.local.yaml`
+## Requirements
 
-`config.yaml` is shared and committed. Settings for one device (music file, cloned voice, start links, weather location, a fixed profile, enabled integrations) go into `config.local.yaml` next to it. That file is git-ignored and overrides `config.yaml`: mappings are merged, lists replaced. Template: [`config.local.example.yaml`](config.local.example.yaml). `--check` shows whether a local file is active.
+| | |
+|---|---|
+| **OS** | macOS 13+ (Apple Silicon recommended) or Windows 10/11 with the WebView2 runtime. Linux is not supported yet. |
+| **Memory** | 8 GB RAM or more; the model tier adapts to the machine. |
+| **Python** | 3.11 on Windows; 3.11–3.13 on macOS (3.12 verified). The setup offers to install it. |
+| **Ollama** | Running on `127.0.0.1:11434`. The setup offers to install it. |
+| **Optional** | Node.js and Chrome for browser control. |
+
+## Model tiers
+
+With `profile: auto` (the default) Jarvis picks a tier from the detected hardware: unified memory on
+Apple Silicon, Nvidia VRAM (`nvidia-smi`) plus RAM on Windows. Without a usable GPU the tier is capped
+at `small`.
+
+| Tier | Models | Download | Intended for |
+|---|---|---|---|
+| `lite` | `qwen2.5:3b` | ~1.9 GB | 8 GB memory, older machines |
+| `small` | `qwen2.5:7b` | ~4.7 GB | Mac 12–23 GB · Nvidia 6–11 GB · no GPU with 16 GB RAM or more |
+| `mid` | `qwen2.5:14b` | ~9 GB | Mac 24–39 GB · Nvidia 12–23 GB |
+| `large` | `gemma4:26b` (chat, tools), `qwen2.5:7b` (quick answers), `qwen4:35b-a3b` (reasoning) | ~56 GB | Mac 40 GB or more · Nvidia 24 GB or more **and** 48 GB RAM or more |
+| `home` | `qwen2.5:3b`, `qwen2.5:7b` (heavy requests) | ~6.6 GB | Windows, 6 GB Nvidia GPU, cloned voice on the GPU (manual choice) |
+| `dev` | `qwen3.5:0.8b` | ~1 GB | development |
+
+Nvidia cards with less than 6 GB count as "no GPU". The former names `mac`, `mac-mid` and `mac-small`
+still work as aliases for `large`, `mid` and `small`.
+
+**Choosing a different tier:** run `./start_jarvis_mac.sh --models --choose`
+(Windows: `.venv\Scripts\python.exe -m jarvis_core.setup_models --choose`). The choice is saved as
+`profile:` in `config.local.yaml`. You can also edit that line by hand and load the models with
+`./start_jarvis_mac.sh --models`.
+
+> [!IMPORTANT]
+> **Windows with the cloned voice (XTTS) on a 6–8 GB Nvidia card:** set `profile: home` in
+> `config.local.yaml`. `auto` would pick `small` (`qwen2.5:7b`, 8k context), which together with XTTS
+> overflows the graphics memory. The environment check points this out.
+
+## Configuration
+
+| File | Purpose | In Git |
+|---|---|---|
+| `config.yaml` | Shared settings: profiles, orb, voice, briefing, tools | yes |
+| `config.local.yaml` | Settings for this device: fixed profile, weather place, music file, cloned voice, integrations | no |
+| `.env` | Tokens and keys (GitHub, Home Assistant, Telegram …) | no |
+| `.secrets/` | Google sign-in (Gmail, Calendar) | no |
+
+`config.local.yaml` overrides `config.yaml`: mappings are merged, lists replaced. The template is
+[`config.local.example.yaml`](config.local.example.yaml); `--check` shows whether a local file is active.
+Restart Jarvis after changing the configuration.
 
 ## Usage
 
-macOS:
+**macOS**
 
 ```sh
-./start_jarvis_mac.sh               # desktop app + voice daemon (profile auto: by RAM)
-./start_jarvis_mac.sh --daemon      # voice daemon only (the default start already launches it)
-./start_jarvis_mac.sh --cli "Lege einen Ordner Test an"   # no GUI, confirmations asked in the terminal
-./start_jarvis_mac.sh --check       # environment + model check
-./start_jarvis_mac.sh --models      # pull missing models of the active profile (asks first)
+./start_jarvis_mac.sh                # app + voice daemon
+./start_jarvis_mac.sh --daemon       # voice daemon only
+./start_jarvis_mac.sh --cli "Lege einen Ordner Test an"   # terminal mode, confirmations asked inline
+./start_jarvis_mac.sh --check        # environment and model check
+./start_jarvis_mac.sh --models       # download missing models of the active tier (asks first)
 ```
 
-Windows:
+**Windows**
 
 ```bat
-start_jarvis.bat                  :: profile from config.yaml / config.local.yaml
-start_jarvis.bat --profile dev    :: lightweight profile without the 7B model
-start_jarvis.bat --debug          :: open WebView devtools
+start_jarvis.bat                     :: app, profile from config.yaml / config.local.yaml
+start_jarvis.bat --profile dev       :: lightweight profile
+start_jarvis.bat --debug             :: open the WebView developer tools
+start_daemon.bat                     :: voice daemon (start it next to the app)
 ```
 
-Controls: click the orb to toggle the chat panel, drag to move it, scroll over it to resize, right-click for the menu.
+**Orb:** click to open or close the panel, drag to move, scroll to resize, right-click for the menu.
 
-### Voice
+**Panel**
 
-The setup already installs the voice packages. On macOS the default start launches the voice daemon too; on Windows start it next to the app:
+| Control | Function |
+|---|---|
+| **MIC** | Mutes the microphone completely (the audio stream is closed; no wake word, no recording). Survives restarts. |
+| **NEU** | New chat: cancels running actions and speech, clears the history and the context meter. Voice: "Neuer Chat". |
+| **KONTEXT** | Tokens used of the model's context window. Yellow from 70 %, red from 90 %; older history is trimmed automatically at ~70 %. |
+| **■** | Stops all running actions and speech. |
+| **Task list** | Every tool job runs as its own task. Each shows its current step and can be cancelled with ✕. |
 
-```bat
-.venv\Scripts\python.exe -m voice_daemon.selfcheck
-start_daemon.bat
-```
+**Voice commands** (in the chat or after "Hey Jarvis")
 
-Say "Hey Jarvis" to start. Microphone, model, voice, sensitivity and conversation window are set under `voice:` in `config.yaml` (per device: `config.local.yaml`).
+| Say | Effect |
+|---|---|
+| `Jarvis, wake up` / `Jarvis, wach auf` | Start-up animation, background music and a fresh daily briefing |
+| `Jarvis, geh schlafen` | Standby: stops actions and music; the wake word stays active |
+| `Jarvis, system reboot` / `Jarvis, system neustarten` | Restarts **only the Jarvis app**, not the computer |
+| `Jarvis, Musik aus` | Stops the background music |
+| `Was machst du gerade?` | Honest status of running tasks |
+| `Brich Aufgabe 2 ab` / `Brich alles ab` | Cancels one task or all of them |
+| `Wie wird das Wetter morgen?` | Weather forecast (Open-Meteo, no key needed) |
+
+Only one app and one voice daemon can run at a time. Logs are in
+`~/Library/Application Support/Jarvis/logs/` on macOS.
+
+<details>
+<summary><b>Start-up sequence, standby and background music</b></summary>
+
+On start the interface builds up around the golden orb: the orb lights up, then frame, connecting
+lines, side displays and check modules fade in one after another. The display follows the real checks
+of interface, memory, local model, voice connection and daily briefing; unavailable services show up as
+hints. 100 % means all checks are done, and each result stays visible. On restart the interface dims
+before building up again. With "reduce motion" enabled in the system settings, the animations are skipped.
+
+Standby is not the computer's sleep mode: if the computer is asleep or the microphone is muted, Jarvis
+cannot hear voice commands.
+
+**Your own music:** click **♫ MUSIK WÄHLEN** in the panel and choose a local audio file (MP3, WAV,
+FLAC, OGG or AIFF). The file is not copied; the selection is stored in `experience.json` in the Jarvis
+data folder. No music is downloaded or bundled. A fixed path per device can go into
+`config.local.yaml` (`experience: {music_file: "~/Music/…"}`); a selection in the panel takes precedence.
+
+The music volume is independent of the system volume and is lowered while Jarvis speaks or listens.
+On wake-up it plays until the checks and the last spoken briefing line are done, then fades out.
+Cancelling, standby or a lost connection stop it as well. Levels from 0 to 1 are set with
+`experience.music_volume` and `experience.music_duck_volume`; `experience.startup_animation` and
+`experience.startup_briefing` switch the sequence and the automatic briefing on or off.
+
+**Preview without real services:** run `python -m jarvis_app.preview` and open the printed address
+(e.g. `jarvis_app/ui/preview.html?open=1&nochat=1&experience=wake`). The preview uses demo data,
+produces no speech, and can be replayed with "Noch einmal".
+
+</details>
+
+## Features in detail
 
 ### Daily briefing
 
-Triggered by double clap, the voice command "Briefing", or the button in the panel. Optional setup for real data:
+Triggered by "wake up", the voice command "Briefing", the button in the panel or (optionally) a
+double clap (`voice.clap_enabled`). Sources, each optional:
 
-- GitHub: set a read-only token as `JARVIS_GITHUB_TOKEN` in `.env`
-- Gmail: place an OAuth client in `.secrets/credentials.json`, then run `python -m jarvis_core.briefing.gmail --login`
-- Weather: see [Weather location](#weather-location)
+- **Weather** at your current location, see [Weather location](#weather-location).
+- **GitHub issues:** set `briefing.github_repo: "owner/repo"` in `config.local.yaml`; for private
+  repositories add a read-only token as `JARVIS_GITHUB_TOKEN` in `.env`.
+- **Gmail** (read-only): put an OAuth client in `.secrets/credentials.json`, then run
+  `python -m jarvis_core.briefing.gmail --login`.
+- **System status** of the local machine.
+
+A slow source never holds up the briefing; it is left out after a short timeout.
 
 ### Weather location
 
-Weather in the briefing and in chat uses the device's location. The setup triggers the permission once; to run that step again: `.venv/bin/python -m jarvis_core.location --setup` (macOS) or `.venv\Scripts\python.exe -m jarvis_core.location --setup` (Windows). On macOS a small helper app, "Jarvis Standort", asks for location access; allow it under System Settings → Privacy & Security → Location Services. On Windows enable Settings → Privacy → Location → "Let desktop apps access your location". There is no IP-based lookup: without permission Jarvis says it does not know your location. Only the place name is logged, never coordinates. A location is reused for at most 30 minutes; if a new lookup fails or is too slow (e.g. the first briefing in the morning), Jarvis falls back to the last known location if it is less than 24 hours old.
+Weather in the briefing and in the chat uses the device's location from the operating system's
+location services. There is **no IP-based lookup**.
 
-To use a fixed place instead (it takes precedence), put it in `config.local.yaml`:
+- **macOS:** a small helper app, "Jarvis Standort", asks for location access. Allow it under
+  System Settings → Privacy & Security → Location Services.
+- **Windows:** enable Settings → Privacy → Location → "Let desktop apps access your location".
+
+The setup asks once. To repeat that step, run `.venv/bin/python -m jarvis_core.location --setup`
+(macOS) or `.venv\Scripts\python.exe -m jarvis_core.location --setup` (Windows).
+
+A location is reused for up to 30 minutes. If a new lookup fails or is too slow (for example the first
+briefing in the morning), Jarvis uses the last known location if it is less than 24 hours old.
+Without any location Jarvis says so instead of guessing.
+
+A fixed place takes precedence; to switch location lookup off entirely, set `auto: false`:
 
 ```yaml
+# config.local.yaml
 briefing:
-  weather: { lat: 52.52, lon: 13.40, ort: "Berlin" }
+  weather: { lat: 52.52, lon: 13.40, ort: "Berlin" }   # fixed place
+  # weather: { auto: false }                           # no weather location at all
 ```
 
-To switch location lookup off entirely: `briefing: { weather: { auto: false } }`.
+### Voice
 
-## Panel controls
+The voice daemon provides the wake word (openWakeWord), German speech recognition (faster-whisper)
+and speech output. Say **"Hey Jarvis"**, wait for the signal, then speak. Microphone, model, voice,
+sensitivity and the follow-up window are set under `voice:` in `config.yaml`. Check the setup with
+`.venv\Scripts\python.exe -m voice_daemon.selfcheck` (Windows).
 
-### Start, Standby und Aufwachen
+Jarvis ignores its own voice coming back through the speakers (echo filter and a short quiet tail
+after speaking). If port 8765 is taken, the app uses the next free port and the daemon finds it.
 
-Beim App-Start fährt das Interface um den bestehenden goldenen Orb hoch. Sein Design
-und seine konfigurierten Darstellungsparameter bleiben erhalten: Zuerst leuchtet der
-Orb auf, dann werden Rahmen, Verbindungslinien, Seitenanzeigen und Prüfmodule
-nacheinander eingeblendet. Beim Neustart dimmt die Oberfläche vor dem erneuten Aufbau
-ab. Die Anzeige folgt den
-tatsächlichen Prüfungen von Oberfläche, Gedächtnis, lokalem Modell, Sprachverbindung
-und Tagesbriefing. Nicht verfügbare Dienste erscheinen als Hinweis. 100 % bedeutet,
-dass alle Prüfungen abgeschlossen sind; die Ergebnisse bleiben einzeln sichtbar.
-
-| Befehl im Chat oder nach dem Wake Word | Wirkung |
-|---|---|
-| `Jarvis, wake up` / `Jarvis, wach auf` | Aufwachanimation, lokale Hintergrundmusik und aktuelles Tagesbriefing mit Wetter, Gmail, GitHub und Systemstatus |
-| `Jarvis, geh schlafen` | Jarvis-Standby: beendet Aktionen und Musik; das Wake Word bleibt aktiv |
-| `Jarvis, system reboot` / `Jarvis, system neustarten` | Beendet und startet **nur die Jarvis-App** neu; der Mac wird nicht neu gestartet. Der separat gestartete Sprach-Daemon verbindet sich wieder. |
-| `Jarvis, Musik aus` | Stoppt den Hintergrund-Soundtrack |
-
-Per Sprache: zuerst **„Hey Jarvis“**, dann nach dem Signal **„wake up“** oder
-**„System reboot“** sagen. Alternativ die entsprechenden Schaltflächen im Panel verwenden.
-Standby ist kein macOS-Ruhezustand: Bei ausgeschaltetem oder schlafendem Mac bzw.
-stummgeschaltetem Mikrofon kann Jarvis keinen Sprachbefehl empfangen.
-
-**Eigene Musik:** Im Panel **♫ MUSIK WÄHLEN** anklicken und die lokale AC/DC-Datei
-(MP3, WAV, FLAC, OGG oder AIFF) auswählen. Die Datei wird nicht kopiert; ihre Auswahl
-wird im Jarvis-Datenordner in `experience.json` gespeichert. Ohne Datei laufen Animation
-und Briefing weiter. Es wird kein Song heruntergeladen oder mitgeliefert.
-
-Die Hintergrundlautstärke wird unabhängig von der Systemlautstärke gesteuert und beim
-Sprechen/Zuhören abgesenkt. Beim Aufwachen läuft der Soundtrack bis zum Ende der
-Startprüfungen und der letzten tatsächlich abgespielten Briefing-Ansage; anschließend
-blendet er aus. Sprechpausen beenden ihn nicht. Ohne Sprachverbindung endet die Musik,
-sobald der Bericht im Panel steht. Abbruch, Standby oder Verbindungsabbruch während
-des Vorlesens stoppen sie ebenfalls. App und Sprach-Daemon müssen die aktuelle Version
-verwenden, damit das Ende der letzten Ansage zurückgemeldet wird.
-`experience.music_volume` und `experience.music_duck_volume`
-in `config.yaml` regeln die Pegel von 0 bis 1. `experience.music_file` kann alternativ
-einen lokalen Pfad setzen; eine Auswahl im Panel hat Vorrang.
-
-Ein fester Pfad pro Gerät gehört in `config.local.yaml` (z. B. `experience: {music_file: "~/Music/…mp3"}`),
-nicht in die gemeinsame `config.yaml`. Die Datei bleibt an ihrem Speicherort; der Song wird
-nicht in das Projekt kopiert.
-
-`experience.startup_animation` aktiviert die Startsequenz,
-`experience.startup_briefing` das automatische Startbriefing. „Wake up“ ruft immer
-frische Briefingdaten ab. Ohne Sprach-Daemon erscheint der Bericht im Panel und wird
-bei dessen späterer Verbindung einmal vorgelesen. Abbrechen oder Standby verwirft
-noch ausstehende Ansagen.
-
-Vorschau ohne echte Dienste: `jarvis_app/ui/preview.html?open=1&nochat=1&experience=wake`
-(lokal mit `python -m jarvis_app.preview` starten und die ausgegebene Adresse öffnen).
-Dieser Vorschau-Server liest die konfigurierte Musikdatei direkt; der Ton startet
-per „Noch einmal“, falls der Browser die automatische Wiedergabe blockiert.
-Die Vorschau blendet ihn nach den Demo-Prüfungen und der Anzeige der Demo-Infos aus;
-sie erzeugt keine Sprachausgabe. Diese Vorschau kennzeichnet ihre Demodaten;
-„Neustart“ simuliert dort nur die Animation. Die fertige Ansicht bleibt zur Kontrolle
-stehen und lässt sich mit „Noch einmal“ erneut abspielen. In der echten App öffnet
-sich nach Abschluss das Tagesbriefing. Die Systemeinstellung für reduzierte Bewegung
-deaktiviert die Einblendanimationen.
-
-Referenzen für den schrittweisen Interface-Aufbau:
-[JARVIS START UP](https://www.youtube.com/watch?v=zZ0tYNEv0cQ) und
-[Jarvis Start Up :D](https://www.youtube.com/watch?v=RjF_j6QZpxc).
-
-- **MIC** (panel header): mutes the microphone. The voice daemon closes the audio stream (the macOS recording indicator goes off), so Jarvis hears nothing, no wake word, no clap, no recording. Click again to listen. The state survives a daemon restart. Jarvis can still speak (reminders, replies to typed input).
-- **NEU**: starts a new chat — cancels running actions and speech, clears the history and resets the context meter. Voice: "Neuer Chat".
-- **KONTEXT** (status bar + bar): tokens used of the model's context window (`num_ctx`), measured from Ollama (or estimated before the first answer). Yellow from 70 %, red from 90 %; Jarvis warns at 85 %. History is trimmed automatically at ~70 % so Ollama never silently cuts the start.
-- **■**: stops all running actions and speech.
-- **Parallel tasks**: every tool job runs as its own task, several at once (commands, research, documents … — LLM text generation itself is served one request at a time by Ollama). A task list above the chat shows each running task with its current step and a ✕ to cancel just that one. Ask "Was machst du gerade?" for an honest status; "Brich Aufgabe 2 ab" / "Brich alles ab" cancels. For long voice-started tasks Jarvis says what he is still doing every ~30 s, and prefixes announcements with "Aufgabe N" when several run.
-- **Weather**: "Wie wird das Wetter heute / morgen / in Berlin?" (Open-Meteo, no key; without a place name it uses the device's current location, or the fixed place from `briefing.weather` — see [Weather location](#weather-location)).
-- **Follow-ups**: "Ja", "Mach das", "Bitte" after an offer runs the previous request instead of being ignored.
-
-Only one app and one daemon can run: a second start exits with a message (lock files in the data folder).
-Jarvis ignores its own voice coming back through the speakers (echo filter, 0.8 s quiet tail after speaking, queued speech so briefing lines are not heard between each other). The double-clap trigger is off by default (`clap_enabled`).
-Logs: `~/Library/Application Support/Jarvis/logs/{app,daemon}.log`.
-
-### Automatic reasoning
-
-The `large` tier (formerly `mac`) uses `qwen4:35b-a3b` automatically for complex chat/tool requests (needs Ollama ≥ 0.40.21). Install it once if missing:
-
-```sh
-./start_jarvis_mac.sh --models      # or: ollama pull qwen4:35b-a3b
-./start_jarvis_mac.sh --check
-```
-
-The smaller profiles (`mid`, `small`, `lite`, `home`) have no reasoning model and keep the plain routing.
-
-Restart Jarvis after changing the configuration. No special wording or Schwerlast toggle is needed: try
-“Analysiere, warum mein Python-Skript langsam wird” or “Erstelle einen Projektordner, schreibe eine README und prüfe den Inhalt”.
-Short chat stays on the fast model; existing direct commands (apps, weather, exact maths, saving a fact) still bypass the LLM.
-
-```yaml
-reasoning:
-  mode: "auto"       # auto | on | off
-  max_tokens: 2048    # thinking + final answer together, per generation
-  timeout_s: 120     # generation time budget (shared across a tool task's model calls)
-```
-
-`on` selects the reasoning model for every LLM-based chat/tool request; `off` disables automatic escalation.
-The manual Schwerlast selection still works. Profiles without `reasoning:` keep their previous model routing;
-`home` and `dev` do not automatically load the Mac's large model. To choose another local model, set
-`profiles.<profile>.reasoning` to its Ollama name and install it yourself. The checker includes that model.
-
-Jarvis discovers supported `think` controls through `/api/show`, including boolean controls and named levels
-(prefers `medium`). Unsupported settings are omitted. Older servers without metadata use the model default;
-models that always think cannot necessarily disable thinking. Missing models produce the `ollama pull` instruction,
-rather than silently substituting another model. The panel shows “Jarvis denkt nach …”; reasoning text is never
-sent to speech or saved as the final chat answer. In tool tasks it is retained in the active model dialog and
-discarded first if context space runs short; tool results are not silently removed.
-
-Token exhaustion, context exhaustion and repeated identical tool calls are reported explicitly. `tools.max_steps`
-counts individual tool attempts, including several calls in one model reply, with one final model call allowed
-only for a summary. The prompt asks the model to verify each subgoal against actual tool results; this is not
-a formal proof of goal completion. Existing action confirmations and untrusted-content rules still apply.
-Generation time is checked as stream chunks arrive and also caps HTTP read timeouts; cancellation closes the
-stream at the next chunk/read failure. Model loading or a silent server may delay that feedback. Tool runtimes
-and time spent waiting for confirmation have their own limits. More reasoning costs time and is not a guarantee
-of correctness. The integration is tested against a local HTTP stand-in, not a real Ollama/Mac installation.
-
-## macOS permissions
-
-Only enable what a feature needs. macOS asks on first use; grant it to the app that starts Jarvis (Terminal / iTerm).
-
-| Permission | Needed for | Where |
+| `voice.tts_engine` | Voice | Notes |
 |---|---|---|
-| Microphone | voice daemon (wake word, push-to-talk) | Privacy & Security → Microphone |
-| Screen & System Audio Recording | `screen_ocr` only | Privacy & Security → Screen & System Audio Recording |
-| Notifications | reminder banners (`osascript` notifications) | System Settings → Notifications |
-| Accessibility | optional `mac_ui_snapshot` / `mac_ui_action` (`extensions.mac_ui.enabled`) | Privacy & Security → Accessibility |
-| Automation | **not used** unless you add AppleScript control of other apps | – |
+| `auto` (default) | edge-tts | online, good German voices |
+| `system` | macOS `say` | offline |
+| `xtts` | cloned voice (Coqui XTTS) | local; on Apple Silicon use `xtts_device: cpu` (faster than real time; MPS is slower) |
+| `voicebox` | cloned voice via a local [Voicebox](https://github.com/jamiepine/voicebox) server | falls back to edge-tts, then `say` |
 
-Admin commands (`sudo …`) are shown for confirmation and then run through the native macOS administrator dialog.
+<details>
+<summary><b>Setting up a cloned voice</b></summary>
 
-## Tools and safety
+**XTTS:** install with `./start_jarvis_mac.sh --xtts`, then create the reference sample from your own
+recording with `./start_jarvis_mac.sh --voice-ref "recording.mp3"`. It is written to
+`voice_daemon/assets/jarvis_reference.wav` (not part of the repository). Without it Jarvis falls back to
+edge-tts, then to `say`.
 
-- **Workspace**: `~/Jarvis` (override with `tools.workspace` or `JARVIS_WORKSPACE`). Reads work anywhere except protected paths (`~/.ssh`, Keychains, `.secrets`, `.env`, Jarvis data). Writes inside the workspace run directly.
-- **Needs confirmation** (card in the panel showing the exact action): deleting, `rm`/`mv`/`kill`/`sudo`, inline code (`python -c`), `git push/reset…`, writes outside the workspace, explicit shell syntax (`run_shell`), killing processes, creating calendar events, risky smart-home domains (locks, covers…).
-- **Untrusted content**: web pages, documents, files and command output are marked as data. After reading any of them in a task, commands, memory/reminder changes, outgoing messages and smart-home actions need confirmation too, so a poisoned page cannot grant permissions.
-- **Honest results**: success is reported only when the tool result says so; failures, timeouts and cancellations are reported as such. Commands run without a shell (argument lists), with timeout (default 60 s, max 600 s), output limits and a stop button (■).
-- **Telegram** (if enabled) only accepts your own chat and can never confirm risky actions.
-
-## Memory, documents, reminders
-
-- Say "Merk dir, dass …", "Was weißt du über …", "Vergiss …" (forgetting asks for confirmation).
-- "Lies das Dokument Vertrag.pdf in meine Wissensbasis ein" then "Was steht in meinen Dokumenten zur Kündigungsfrist?" → answer plus `file — page/slide, section, lines`.
-- "Erinnere mich morgen um 9 Uhr an …", "jeden Montag um 8 Uhr …". **Reminders are only delivered while Jarvis is running and the Mac is awake**; anything that came due while it was off is announced as *missed* on the next start. Jarvis cannot wake the Mac.
-- Data lives in `~/Library/Application Support/Jarvis` (`memory.db`, `reminders.db`, `scheduler.sqlite`, `chroma/`, `models/`).
-
-## Integrations
-
-Set `integrations.<name>.enabled: true` in `config.yaml` and put credentials in `.env` (never committed). Ask Jarvis "Welche Integrationen sind eingerichtet?" for the status.
-
-| Integration | Credentials | Notes |
-|---|---|---|
-| Google Calendar | OAuth desktop client → `.secrets/credentials.json`, then `python -m jarvis_core.integrations.services calendar-login` | read upcoming events, create events (confirmed) |
-| Spotify | `JARVIS_SPOTIFY_CLIENT_ID`, redirect `http://127.0.0.1:8888/callback`, then `… services spotify-login` | playback control needs Premium + active device |
-| Home Assistant | `JARVIS_HA_URL`, `JARVIS_HA_TOKEN` | states + service calls |
-| Telegram | `JARVIS_TELEGRAM_TOKEN`, `JARVIS_TELEGRAM_CHAT_ID` | send + receive from your own chat |
-| Discord | `JARVIS_DISCORD_TOKEN`, `JARVIS_DISCORD_CHANNEL_ID` | send only |
-
-Optional modules: SearXNG (`research.searxng_url`), offline translation (`pip install argostranslate`), face recognition (deliberately **not implemented**, see ADR 0004). WhatsApp is not integrated (see ADR 0004).
-
-## Voice on macOS
-
-`./start_jarvis_mac.sh --daemon`. `tts_engine: auto` uses edge-tts (online) on the Mac. Alternatives: `voicebox` = local [Voicebox](https://github.com/jamiepine/voicebox) server for a cloned voice (see below), `system` = built-in `say` (offline, clearly different from the film voice), `xtts` = cloned voice. XTTS was measured on Apple Silicon: CPU real-time factor ≈ 0.6 (faster than real time), MPS ≈ 2.2 (slower), so keep `xtts_device: cpu`. Install with `./start_jarvis_mac.sh --xtts`; create the reference from your recording with `./start_jarvis_mac.sh --voice-ref "Jarvis voice.mp3"` → `voice_daemon/assets/jarvis_reference.wav` (film material, not in the repo; without it Jarvis falls back to edge-tts, then to `say`). **Voicebox** (MIT, local voice-cloning studio with REST API): install and start the Voicebox app, create a voice profile from your reference recording there, then set in `config.yaml`:
+**Voicebox** (MIT-licensed local voice-cloning studio with a REST API): install and start the Voicebox
+app, create a voice profile from your reference recording there, then set:
 
 ```yaml
 voice:
@@ -297,44 +278,160 @@ voice:
   voicebox_engine: null           # optional engine choice inside Voicebox
 ```
 
-Jarvis calls `POST http://127.0.0.1:17493/generate/stream` sentence by sentence (so the orb and captions stay in sync). If Voicebox is not running or errors, it falls back to edge-tts and then to `say`. `./start_jarvis_mac.sh --check` reports whether the server is reachable. German quality depends on the engine you pick in Voicebox (its page does not list German explicitly) — listen to it in the Voicebox app first.
-Status: the adapter is tested against a local stand-in server that mimics the documented endpoints; it has **not** been run against a real Voicebox install.
+Jarvis calls `POST http://127.0.0.1:17493/generate/stream` sentence by sentence, so the orb and
+captions stay in sync. `--check` reports whether the server is reachable. German quality depends on
+the engine chosen in Voicebox; listen to it in the Voicebox app first. The adapter is tested against a
+local stand-in for the documented endpoints, not yet against a real Voicebox installation.
 
-If port 8765 is taken by another program, the app automatically uses the next free port (up to +9) and the daemon finds it.
+</details>
+
+### Tools and safety
+
+Jarvis can run terminal commands and scripts, manage files and folders, open apps, report system
+information, control a separate Chrome profile through `chrome-devtools-mcp`, and work in bounded
+multi-step tasks. Optional [tool extensions](docs/werkzeug-erweiterungen.md) add browser snapshots,
+Git/GitHub, pytest and file checks, configured SSH diagnostics, CSV/Excel analysis, charts,
+PDF/Word/Excel output, macOS Accessibility, saved workflows and stdio MCP servers
+(`pip install -r requirements-tools.txt`).
+
+- **Workspace:** `~/Jarvis` (change with `tools.workspace` or `JARVIS_WORKSPACE`). Reading works
+  anywhere except protected paths (`~/.ssh`, Keychains, `.secrets`, `.env`, Jarvis data). Writing inside
+  the workspace needs no confirmation.
+- **Confirmation required:** deleting, `rm`/`mv`/`kill`/`sudo`, inline code, `git push`/`reset`,
+  writes outside the workspace, raw shell syntax, creating calendar events and risky smart-home actions.
+  The panel shows a card for the exact action; the confirmation is bound to that action only.
+- **Untrusted content:** web pages, documents, files and command output are treated as data. After
+  reading them, commands, memory changes, outgoing messages and smart-home actions need confirmation,
+  so a malicious page cannot grant itself permissions.
+- **Honest results:** success is reported only when the tool result confirms it. Commands run without a
+  shell, with a timeout (default 60 s, max. 600 s), output limits and the stop button.
+- **Admin commands** (`sudo …`) are confirmed in the panel and then run through the native macOS
+  administrator dialog.
+
+### Memory, documents, reminders
+
+| Say | Effect |
+|---|---|
+| "Merk dir, dass …" / "Was weißt du über …" / "Vergiss …" | Facts and notes in SQLite; forgetting asks first |
+| "Lies das Dokument Vertrag.pdf in meine Wissensbasis ein" | Indexes the document (MarkItDown → FastEmbed → Chroma) |
+| "Was steht in meinen Dokumenten zur Kündigungsfrist?" | Answer with citations: `file — page/slide, section, lines` |
+| "Erinnere mich morgen um 9 Uhr an …" / "jeden Montag um 8 Uhr …" | Reminders (APScheduler, persistent) |
+
+Reminders are delivered only while Jarvis is running and the computer is awake; anything missed is
+announced on the next start. The first document import downloads the embedding model (~1 GB, once).
+Data lives in `~/Library/Application Support/Jarvis` on macOS.
+
+Further skills: research with sources, exact maths (SymPy) and screen text recognition (Apple Vision on macOS).
+
+### Automatic reasoning
+
+On the `large` tier, complex chat and tool requests (analysis, planning, comparisons, coding,
+multi-step tasks) go to `qwen4:35b-a3b` automatically; failed tool steps can escalate to it as well.
+Short chat stays on the fast model, and direct commands (apps, weather, exact maths) bypass the LLM.
+The panel shows "Jarvis denkt nach …"; the model's thinking is never spoken or saved as the answer.
+The smaller tiers have no reasoning model. Requires Ollama 0.40.21 or later.
+
+```yaml
+reasoning:
+  mode: "auto"        # auto | on | off
+  max_tokens: 8192    # thinking + answer per call
+  timeout_s: 240      # generation time budget
+```
+
+<details>
+<summary><b>Details and limits</b></summary>
+
+To use another local model, set `profiles.<profile>.reasoning` to its Ollama name and install it; the
+environment check includes it. Missing models produce an `ollama pull` instruction instead of a silent
+substitute.
+
+Jarvis detects supported `think` controls through `/api/show` (boolean or named levels, preferring
+`medium`) and omits unsupported settings. In tool tasks the thinking is kept in the active dialog and
+discarded first when context runs short; tool results are never silently removed.
+
+Running out of tokens or context and repeated identical tool calls are reported explicitly.
+`tools.max_steps` counts individual tool attempts, with one final call allowed for a summary.
+Generation time is checked while streaming and also caps HTTP read timeouts; cancelling closes the
+stream at the next chunk. More reasoning costs time and does not guarantee correctness. Background:
+[ADR 0005](docs/adr/0005-automatic-reasoning.md).
+
+</details>
+
+### Integrations
+
+All integrations are off by default. Enable one with `integrations.<name>.enabled: true` (ideally in
+`config.local.yaml`) and put its credentials in `.env`. Ask "Welche Integrationen sind eingerichtet?"
+for the status.
+
+| Integration | Credentials | Capabilities |
+|---|---|---|
+| Google Calendar | OAuth client in `.secrets/credentials.json`, then `python -m jarvis_core.integrations.services calendar-login` | read events, create events (confirmed) |
+| Spotify | `JARVIS_SPOTIFY_CLIENT_ID`, redirect `http://127.0.0.1:8888/callback`, then `… services spotify-login` | playback control (Premium and an active device) |
+| Home Assistant | `JARVIS_HA_URL`, `JARVIS_HA_TOKEN` | states and service calls |
+| Telegram | `JARVIS_TELEGRAM_TOKEN`, `JARVIS_TELEGRAM_CHAT_ID` | send and receive in your own chat; can never confirm risky actions |
+| Discord | `JARVIS_DISCORD_TOKEN`, `JARVIS_DISCORD_CHANNEL_ID` | send only |
+
+Optional: SearXNG for research (`research.searxng_url`) and offline translation
+(`pip install argostranslate`). Face recognition and WhatsApp are deliberately not implemented
+(privacy, see [ADR 0004](docs/adr/0004-macos-und-werkzeugsteuerung.md)).
+
+## macOS permissions
+
+Grant only what you use. macOS asks on first use; the permission goes to the app that starts Jarvis
+(e.g. Terminal), except location, which goes to the helper app "Jarvis Standort".
+
+| Permission | Needed for | Where |
+|---|---|---|
+| Microphone | voice daemon | Privacy & Security → Microphone |
+| Location Services | weather at your current location | Privacy & Security → Location Services |
+| Screen & System Audio Recording | screen text recognition only | Privacy & Security → Screen & System Audio Recording |
+| Notifications | reminder banners | System Settings → Notifications |
+| Accessibility | optional `mac_ui_snapshot` / `mac_ui_action` (`extensions.mac_ui.enabled`) | Privacy & Security → Accessibility |
+| Automation | not used | – |
+
+## Privacy
+
+- Language models, memory, documents and reminders run and stay **on your device**.
+- The network is used for model downloads and for the features you use: weather (Open-Meteo),
+  edge-tts voice output, research, browser control, GitHub issues and the integrations you enable.
+- The location comes from the system's location services. It is used only for the weather and, on
+  macOS, the system's place-name lookup. Logs contain the place name, never coordinates.
+- Credentials live in `.env` and `.secrets/`, both excluded from Git and from Jarvis's own file tools.
 
 ## Project layout
 
 ```
-jarvis_app/     desktop front end (pywebview), JS bridge, WebSocket server for the daemon
-jarvis_core/    UI-independent core: config, persona, router, Ollama client, chat, system monitor,
-                platform/ (mac + windows adapters), tools/ (registry, files, shell, system, research, …),
-                toolagent.py (multi-step tool control), memory/ (SQLite, documents, reminders),
-                integrations/, browser agent, briefing, cli.py, doctor.py
-voice_daemon/   wake word, speech-to-text, speech output, WebSocket link
-config.yaml     shared settings: profiles (lite, small, mid, large, home, dev), orb, voice, browser …
-config.local.yaml  per-device overrides (git-ignored; template config.local.example.yaml)
-scripts/        setup_windows.ps1 (called by setup_windows.bat), model and code benchmarks
-docs/           architecture decisions (ADRs) and design specs
-tests/          pytest suite
+jarvis_app/        desktop front end (pywebview), JS bridge, WebSocket server for the voice daemon
+jarvis_core/       UI-independent core: config, hardware tiers, persona, router, Ollama client, chat,
+                   location, briefing, tools/, memory/, integrations/, platform/ (macOS + Windows)
+voice_daemon/      wake word, speech recognition, speech output, WebSocket link
+config.yaml        shared settings
+scripts/           Windows setup, model and code benchmarks
+docs/              setup guide, architecture decisions (ADRs), design specs
+tests/             pytest suite
 ```
 
-The app and the voice daemon communicate over a local WebSocket (`ws://127.0.0.1:8765`).
+App and voice daemon talk over a local WebSocket (`ws://127.0.0.1:8765`).
 
 ## Development
 
-```bat
-.venv\Scripts\python.exe -m pytest tests\ -q       :: Windows
-.venv/bin/python -m pytest tests -q                  # macOS
+```sh
+.venv/bin/python -m pytest -q                     # macOS
+.venv\Scripts\python.exe -m pytest -q             # Windows
+pytest -m "not integration"                       # skip tests that start the real Chrome DevTools server
 ```
 
-`pytest -m "not integration"` skips the tests that start the real Chrome DevTools MCP server.
-
-The UI can be viewed without the app by opening `jarvis_app/ui/preview.html` in a browser (mocked bridge).
+The tests run isolated from the real data folder and the real location service. The interface can
+be viewed without the app by opening `jarvis_app/ui/preview.html` in a browser (mocked bridge).
+New tools follow the pattern in [docs/werkzeug-erweiterungen.md](docs/werkzeug-erweiterungen.md).
 
 ## Documentation
 
-- [Bug review 2026-10-30](docs/bug-review-2026-10-30.md): reproduced routing, JSON-writing, cancellation and input-validation defects, fixes and regression evidence.
-
-- [CONTEXT.md](CONTEXT.md): domain terms and project state
-- [docs/adr](docs/adr): architecture decision records
-- [docs/superpowers/specs](docs/superpowers/specs): design specs
+| Document | Content |
+|---|---|
+| [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md) | Step-by-step setup and moving to a new device (German) |
+| [docs/OFFENE-PUNKTE.md](docs/OFFENE-PUNKTE.md) | Roadmap and open items (German) |
+| [docs/werkzeug-erweiterungen.md](docs/werkzeug-erweiterungen.md) | Tool extensions and how to add new tools (German) |
+| [docs/adr](docs/adr) | Architecture decision records |
+| [docs/superpowers/specs](docs/superpowers/specs) | Design specifications |
+| [CONTEXT.md](CONTEXT.md) | Domain terms and project background |

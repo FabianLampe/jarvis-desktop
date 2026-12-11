@@ -17,6 +17,11 @@ Stand: 2026-12-11
       zweiten Messlauf machen (gemma4 schwankte zwischen 81 % und 95 %).
 - [ ] **Kurzbefehle ohne Rückfrage:** Welche Kurzbefehle dürfen direkt laufen? → `shortcuts.allowed` in
       `config.yaml` (z. B. ein Kurzbefehl „Nicht stören an“).
+- [ ] **Lizenz fürs Repository?** Es gibt keine `LICENSE`-Datei; ohne sie darf niemand den Code
+      offiziell nutzen oder verändern. Wenn Jarvis öffentlich zum Herunterladen gedacht ist: Lizenz wählen
+      (z. B. MIT oder GPL) und in der README nennen.
+- [ ] **`CONTEXT.md` enthält noch Fabians Hardware** (GTX 1660 Ti, Laufwerke …) und wird von der README
+      verlinkt. Neutralisieren oder die Hardware-Tabelle in ein privates Dokument verschieben?
 
 ## Einrichtung auf dem Mac (einmalig)
 
@@ -96,6 +101,9 @@ Stand: 2026-12-11
 
 ### 2026-12-11
 
+- README überarbeitet: einheitlich Englisch, Inhaltsverzeichnis, Kurzstart, Übersichtstabellen
+  (Stufen, Konfigurationsdateien, Bedienung, Sprachbefehle), Abschnitt Datenschutz; lange Referenzteile
+  (Startsequenz/Musik, Klonstimme, Reasoning-Details) aufklappbar.
 - Modellstufen nach Hardware: `profile: auto` wählt `lite`/`small`/`mid`/`large` aus Apple-Silicon-Speicher
   bzw. Nvidia-Grafikspeicher (CPU höchstens `small`); alte Namen `mac`/`mac-mid`/`mac-small` bleiben Aliasse.
   Die Einrichtung zeigt Hardware und Empfehlung und lässt per `--models --choose` eine andere Stufe wählen;
