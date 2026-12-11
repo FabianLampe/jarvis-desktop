@@ -100,7 +100,7 @@ def test_github_write_policy_and_structured_payload(tmp_path, monkeypatch):
     assert rt.registry.assess(rt.ctx, "github", {"action": "issues"}).level == "allow"
     assert not execute(rt, "github", repo="https://evil.invalid", action="issues").ok
     monkeypatch.delenv("JARVIS_GITHUB_TOKEN")
-    assert execute(rt, "github", action="issues").ok  # öffentliche Repositories auch ohne Token
+    assert execute(rt, "github", action="issues", repo="owner/repo").ok  # öffentliche Repositories auch ohne Token
     assert not execute(rt, "github", **a).ok
 
 
@@ -389,3 +389,11 @@ def test_optional_tool_args_say_not_to_ask(tmp_path):
         assert "nicht nachfragen" in rt.registry.get(name).description.lower(), name
     assert "required" in rt.registry.get("camera_watch_start").spec()["function"]["parameters"]
     assert rt.registry.get("camera_watch_start").spec()["function"]["parameters"]["required"] == []
+
+
+def test_github_without_repo_gives_clear_error(tmp_path):
+    rt = runtime(tmp_path)
+    cfg = replace(rt.cfg, briefing=replace(rt.cfg.briefing, github_repo=None))
+    rt.ctx.cfg = rt.agent.cfg = cfg
+    res = execute(rt, "github", action="issues")
+    assert not res.ok and "Kein GitHub-Repo" in res.text

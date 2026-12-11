@@ -29,6 +29,11 @@ trafilatura>=2.0                      # Artikeltext für Recherche mit Quellen
 # macOS-Adapter (nur dort installiert)
 pyobjc-framework-Vision>=10; sys_platform == "darwin"       # Bildschirm-OCR (Apple Vision, lokal)
 pyobjc-framework-Quartz>=10; sys_platform == "darwin"
+pyobjc-framework-CoreLocation>=10; sys_platform == "darwin"   # Standort (Hilfs-App „Jarvis Standort“)
+
+# Windows-Adapter (nur dort installiert)
+winrt-runtime>=2; sys_platform == "win32"
+winrt-Windows.Devices.Geolocation>=2; sys_platform == "win32"   # Standort (Windows-Ortungsdienst)
 
 # Optionale Integrationen (nur laden, wenn aktiviert — siehe README)
 #   Spotify:   pip install spotipy

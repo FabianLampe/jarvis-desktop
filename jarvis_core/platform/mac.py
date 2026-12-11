@@ -44,6 +44,17 @@ class MacAdapter(PlatformAdapter):
                   'with title (item 1 of argv)\nend run')
         return ["osascript", "-e", script, title[:120], text[:400]]
 
+    def work_area(self) -> Optional[tuple[int, int, int, int]]:
+        # Gleicher Bildschirm wie pywebview (mainScreen); Cocoa zählt y von unten.
+        from AppKit import NSScreen
+        screen = NSScreen.mainScreen()
+        if screen is None:
+            return None
+        full, vis = screen.frame(), screen.visibleFrame()
+        top = (full.origin.y + full.size.height) - (vis.origin.y + vis.size.height)
+        return (int(vis.origin.x - full.origin.x), int(top),
+                int(vis.size.width), int(vis.size.height))
+
     def screenshot(self, path: Path) -> None:
         r = subprocess.run(["screencapture", "-x", str(path)],
                            capture_output=True, text=True, timeout=15)
@@ -103,6 +114,13 @@ class MacAdapter(PlatformAdapter):
         pct = max(0, min(100, int(percent)))
         subprocess.run(["osascript", "-e", f"set volume output volume {pct}"],
                        capture_output=True, timeout=5, check=True)
+
+    def locate(self, timeout_s: float = 30) -> Optional[dict]:
+        from . import mac_location
+        res = mac_location.run_app(mac_location.ensure_app(self.data_dir()), timeout_s=timeout_s)
+        if not res or not res.get("ok"):
+            return None
+        return {k: res.get(k) for k in ("lat", "lon", "accuracy_m", "name")}
 
     def chrome_candidates(self) -> list[str]:
         return ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]

@@ -56,6 +56,19 @@ def _zone(orb_px: int) -> int:
     return int(orb_px * ZONE_FACTOR)
 
 
+Rect = tuple[int, int, int, int]   # x, y, Breite, Höhe (Bildschirm-Punkte, oben links)
+
+
+def fit_rect(x: int, y: int, w: int, h: int, area: Rect) -> Rect:
+    """Fenster in den nutzbaren Bildschirmbereich schieben (notfalls kürzen),
+    damit weder Bildschirmrand noch Menüleiste, Dock oder Taskleiste etwas abschneiden."""
+    ax, ay, aw, ah = area
+    w, h = min(w, aw), min(h, ah)
+    x = max(ax, min(x, ax + aw - w))
+    y = max(ay, min(y, ay + ah - h))
+    return x, y, w, h
+
+
 # Antwort auf eine gesprochene Bestätigungsfrage („Soll ich das machen, Sir? Ja oder nein.“)
 _CONFIRM_YES = _re.compile(r"^(?:ja|jawohl|jep|jo|genau|richtig|korrekt|passt|okay|ok|einverstanden|"
                            r"bestätig\w*|mach(?:\s+(?:das|es))?|tu\s+(?:das|es)|ausführen|los)\b", _re.I)
@@ -134,6 +147,10 @@ class Bridge:
         self._window = None            # wird in on_started gesetzt
         self._panel_open = False
         self._side = "right"
+        # Orb-Zentrum vor dem Aufklappen + Fensterposition danach: Schiebt fit_rect
+        # das Fenster in den Bildschirm, kehrt der Orb beim Zuklappen an seinen Platz zurück.
+        self._closed_center: tuple[int, int] | None = None
+        self._opened_at: tuple[int, int] | None = None
         self._orb_px = int(cfg.orb.get("size_px", 170))
         self._heavy_active = False
         self._last_model: Optional[str] = None
@@ -224,6 +241,10 @@ class Bridge:
             said, last_filler = said + 1, _t.monotonic()
 
     def _weather_for_filler(self) -> Optional[str]:
+        # Füllsätze dürfen nie eine Ortung mitten im Gespräch auslösen: nur fester Ort oder frischer Zwischenspeicher.
+        from jarvis_core import location
+        if not location.place_ready(self._cfg):
+            return None
         from jarvis_core.tools.weather_tools import weather
         rt = self._runtime()
         return weather(rt.ctx, {"when": "heute"}).text
@@ -340,11 +361,20 @@ class Bridge:
                         on_muted=self._daemon_muted,
                         on_speech_finished=self._experience.speech_finished)
         threading.Thread(target=self._status_loop, name="jarvis-status", daemon=True).start()
+        # Standort vorab orten, damit das Startbriefing den Zwischenspeicher warm vorfindet.
+        threading.Thread(target=self._prewarm_location, name="jarvis-location", daemon=True).start()
         # The UI-ready handshake starts the visible startup checks/model warmup.
         threading.Thread(target=self._task_monitor, name="jarvis-taskmon", daemon=True).start()
         if self._cfg.tools.enabled:
             for fn in (self._start_reminders, self._start_telegram, self._start_watcher):
                 threading.Thread(target=self._safe, args=(fn,), name=f"jarvis-{fn.__name__}", daemon=True).start()
+
+    def _prewarm_location(self) -> None:
+        try:
+            from jarvis_core import location
+            location.resolve(self._cfg)
+        except Exception as exc:  # nie die App stören; keine Koordinaten ins Log
+            log.debug("Standort-Vorabortung übersprungen: %s", type(exc).__name__)
 
     def _safe(self, fn) -> None:
         try:
@@ -552,11 +582,12 @@ class Bridge:
         if self._window is None:
             return {"open": self._panel_open, "side": self._side}
         if self._panel_open:
-            self._apply_geometry(opened=False)
+            self._apply_geometry(opened=False, center=self._restore_center())
             self._panel_open = False
         else:
+            self._closed_center = self._orb_center()
             self._side = self._pick_side()
-            self._apply_geometry(opened=True)
+            self._opened_at = self._apply_geometry(opened=True, center=self._closed_center)
             self._panel_open = True
         self._write_layout()
         return {"open": self._panel_open, "side": self._side}
@@ -1013,17 +1044,41 @@ class Bridge:
 
     # -------------------------------------------------- Fenster-Mathe
 
-    def _pick_side(self) -> str:
-        """Panel rechts vom Orb, außer der Platz reicht nicht — dann links."""
+    def _work_area(self) -> Rect | None:
+        """Nutzbarer Bildschirmbereich (ohne Menüleiste/Dock), sonst ganzer Bildschirm."""
+        try:
+            from jarvis_core.platform import current
+            area = current().work_area()
+            if area:
+                return area
+        except Exception as exc:
+            log.debug("Arbeitsbereich nicht ermittelbar: %s", exc)
         try:
             import webview
             screen = webview.screens[0]
+            return 0, 0, int(screen.width), int(screen.height)
+        except Exception:
+            return None
+
+    def _pick_side(self) -> str:
+        """Panel rechts vom Orb, außer der Platz reicht nicht — dann links."""
+        try:
+            area = self._work_area()
             win = self._window
-            assert win is not None
+            assert win is not None and area is not None
             right_edge = win.x + win.width + GAP + PANEL_W
-            return "left" if right_edge > screen.width else "right"
+            return "left" if right_edge > area[0] + area[2] else "right"
         except Exception:
             return "right"
+
+    def _restore_center(self) -> tuple[int, int]:
+        """Beim Zuklappen: alter Orb-Platz, außer das offene Fenster wurde verschoben."""
+        win = self._window
+        assert win is not None
+        if (self._closed_center and self._opened_at
+                and abs(win.x - self._opened_at[0]) <= 2 and abs(win.y - self._opened_at[1]) <= 2):
+            return self._closed_center
+        return self._orb_center()
 
     def _orb_center(self) -> tuple[int, int]:
         w = self._window
@@ -1035,8 +1090,9 @@ class Bridge:
         return w.x + zone // 2, cy
 
     def _apply_geometry(self, opened: bool,
-                        center: tuple[int, int] | None = None) -> None:
-        """Fenstergröße/-position so setzen, dass das Orb-Zentrum stehen bleibt."""
+                        center: tuple[int, int] | None = None) -> tuple[int, int]:
+        """Fenstergröße/-position so setzen, dass das Orb-Zentrum stehen bleibt —
+        soweit das Fenster dabei ganz im nutzbaren Bildschirmbereich bleibt."""
         cx, cy = center or self._orb_center()
         zone = _zone(self._orb_px)
         if opened:
@@ -1049,10 +1105,16 @@ class Bridge:
         else:
             x = cx - zone // 2       # Orb sitzt links (bzw. Fenster = Orb-Zone)
         y = cy - h // 2
+        area = self._work_area()
+        if area:
+            x, y, w, h = fit_rect(x, y, w, h, area)
+        else:
+            x, y = max(0, x), max(0, y)
         win = self._window
         assert win is not None, "Fenster-Mathe nur nach on_started"
         win.resize(w, h)
-        win.move(max(0, x), max(0, y))
+        win.move(x, y)
+        return x, y
 
     # ------------------------------------------------------ Persistenz
 

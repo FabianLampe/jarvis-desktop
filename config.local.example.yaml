@@ -1,0 +1,25 @@
+# Vorlage für config.local.yaml — eigene Einstellungen für DIESES Gerät.
+# Die Einrichtung legt config.local.yaml aus dieser Datei an; sie wird nie eingecheckt.
+# Alles hier überschreibt config.yaml. Zuordnungen werden zusammengeführt, Listen ersetzt.
+# Nur eintragen, was abweichen soll — der Rest kommt aus config.yaml.
+
+# Modellprofil festlegen statt automatisch nach Arbeitsspeicher wählen:
+# profile: small           # auto | lite | small | mid | large | home | dev
+
+# experience:
+#   music_file: "~/Music/Back In Black.mp3"     # Musik beim Aufwachen (oder im Panel „Musik wählen“)
+#   open_on_start:
+#     - "https://calendar.google.com/calendar/r/day"
+
+# briefing:
+#   github_repo: "dein-name/dein-repo"            # offene Issues im Briefing
+#   weather: { lat: 52.52, lon: 13.40, ort: "Berlin" }   # fester Ort; ohne Eintrag ortet Jarvis per Systemortung
+#   # weather: { auto: false }                    # keine Ortung (dann ohne Wetter, solange kein Ort gesetzt ist)
+
+# voice:
+#   tts_engine: "qwen"     # Klonstimme, braucht ./start_jarvis_mac.sh --qwen und --voice-ref
+#   stt_threads: 8         # höchstens die Anzahl der CPU-Kerne
+#   input_device: null     # Mikrofon (Index oder Name), null = Standard
+
+# integrations:
+#   google_calendar: { enabled: true }

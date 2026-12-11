@@ -256,7 +256,7 @@ def test_github_issues_exclude_pull_requests_and_report_pagination(tmp_path, mon
         [{"number": 1, "title": "PR", "pull_request": {}}, {"number": 2, "title": "Issue"}])
     response.links["next"] = {"url": "https://example.invalid/page2"}
     monkeypatch.setattr(remote_tools.requests, "request", lambda *a, **kw: response)
-    res = rt.registry.execute(rt.ctx, "github", {"action": "issues"}, 5000)
+    res = rt.registry.execute(rt.ctx, "github", {"action": "issues", "repo": "owner/repo"}, 5000)
     assert res.ok and [i["number"] for i in res.data["items"]] == [2] and res.data["truncated"]
 
 
@@ -264,12 +264,12 @@ def test_github_redirect_is_not_success_and_write_timeout_is_uncertain(tmp_path,
     rt = runtime(tmp_path)
     response = SimpleNamespace(status_code=302, ok=True, json=lambda: {"number": 1})
     monkeypatch.setattr(remote_tools.requests, "request", lambda *a, **kw: response)
-    assert not rt.registry.execute(rt.ctx, "github", {"action": "issues"}, 1000).ok
+    assert not rt.registry.execute(rt.ctx, "github", {"action": "issues", "repo": "owner/repo"}, 1000).ok
     monkeypatch.setenv("JARVIS_GITHUB_TOKEN", "test")
     def timeout(*a, **kw):
         raise remote_tools.requests.Timeout()
     monkeypatch.setattr(remote_tools.requests, "request", timeout)
-    res = rt.registry.execute(rt.ctx, "github", {"action": "create_issue", "title": "X"}, 1000)
+    res = rt.registry.execute(rt.ctx, "github", {"action": "create_issue", "title": "X", "repo": "owner/repo"}, 1000)
     assert not res.ok and "Status" in res.text and "unklar" in res.text
 
 

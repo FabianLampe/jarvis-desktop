@@ -15,6 +15,7 @@ import webbrowser
 from pathlib import Path
 
 from jarvis_core.background_music import BackgroundMusic
+from jarvis_core import location
 from jarvis_core.briefing.aggregator import build_script
 from jarvis_core.config import repo_root
 from jarvis_core.ollama_client import OllamaClient
@@ -344,8 +345,12 @@ class Experience:
                 if key == "briefing":
                     data = result
                     available = bool(data and data.get("weather"))
-                    status, detail = ("ok", "Aktuelles Wetter und Tagesübersicht geladen") if available else (
-                        "warn", "Wetter nicht verfügbar · übrige Quellen geladen")
+                    if available:
+                        status, detail = "ok", "Aktuelles Wetter und Tagesübersicht geladen"
+                    elif data and data.get("place_known") is False:
+                        status, detail = "warn", location.unknown_hint(self.host._cfg, short=True)
+                    else:
+                        status, detail = "warn", "Wetter nicht verfügbar · übrige Quellen geladen"
                 elif result is None:                 # abgebrochen, während die Prüfung lief
                     return
                 else:

@@ -38,3 +38,9 @@ voice_daemon/assets/
 
 # Werkzeug-Caches
 .pytest_cache/
+
+# Gerätespezifische Einstellungen (Vorlage: config.local.example.yaml)
+config.local.yaml
+
+# macOS-Ordnerdaten
+.DS_Store

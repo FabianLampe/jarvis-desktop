@@ -20,47 +20,70 @@ A local personal assistant for macOS (Apple Silicon) and Windows. An animated or
 
 ## Requirements
 
-- macOS 13+ (developed and verified on macOS 26, Apple Silicon, 48 GB) **or** Windows 10/11 with the WebView2 runtime
-- Python 3.11 (Windows) · 3.11–3.13 (macOS; 3.12 verified)
-- [Ollama](https://ollama.com) running on `127.0.0.1:11434`
-  - profile `mac` (auto-selected on macOS): `qwen2.5:14b` (chat, coder, tool agent), `qwen3.6:35b` (heavy lane)
-  - profile `home` (Windows, GTX 1660 Ti): `qwen2.5:3b` and `qwen2.5:7b`
-  - profile `dev`: `qwen3.5:0.8b`
-  - pick models that fit your machine: `./start_jarvis_mac.sh --check` lists what is missing
+- macOS 13+ (Apple Silicon recommended) **or** Windows 10/11 with the WebView2 runtime. Linux is not supported.
+- 8 GB RAM or more; the model profile adapts to the machine (see below)
+- Python 3.11 (Windows) · 3.11–3.13 (macOS; 3.12 verified). The setup offers to install it.
+- [Ollama](https://ollama.com) on `127.0.0.1:11434`. The setup offers to install it and downloads the models after asking.
 - Node.js and Chrome for browser control (optional)
 
+### Model profiles
+
+`profile: auto` picks a tier from the detected hardware: unified memory on Apple Silicon, Nvidia VRAM (`nvidia-smi`) plus RAM on Windows. Without a usable GPU the tier is capped at `small`.
+
+| Tier | Models | Download | Meant for |
+|---|---|---|---|
+| `lite` | `qwen2.5:3b` | ~1.9 GB | 8 GB memory, older or weak machines |
+| `small` | `qwen2.5:7b` | ~4.7 GB | Mac 12–23 GB · Nvidia 6–11 GB · no GPU with 16 GB RAM or more |
+| `mid` | `qwen2.5:14b` | ~9 GB | Mac 24–39 GB · Nvidia 12–23 GB |
+| `large` | `gemma4:26b` (chat, tools), `qwen2.5:7b` (quick lane), `qwen4:35b-a3b` (reasoning/heavy) | ~56 GB | Mac 40 GB or more · Nvidia 24 GB or more **and** 48 GB RAM or more |
+| `home` | `qwen2.5:3b`, `qwen2.5:7b` (heavy lane) | ~6.6 GB | Windows, 6 GB Nvidia GPU, cloned voice on the GPU (choose it yourself) |
+| `dev` | `qwen3.5:0.8b` | ~1 GB | development |
+
+The old names `mac`, `mac-mid` and `mac-small` still work as aliases for `large`, `mid` and `small`.
+
+**Windows PC with the cloned voice (XTTS) on a 6–8 GB Nvidia card:** add `profile: home` to `config.local.yaml`. `auto` would pick `small` (`qwen2.5:7b`, 8k context), which together with XTTS on the GPU overflows the graphics memory. `python -m jarvis_core.doctor` points this out.
+
+The setup shows the detected hardware and the recommended tier and asks before downloading anything. To pick a different tier, run `./start_jarvis_mac.sh --models --choose` (Windows: `.venv\Scripts\python.exe -m jarvis_core.setup_models --choose`); the choice is stored as `profile:` in `config.local.yaml`. You can also set `profile: …` there by hand and load its models with `./start_jarvis_mac.sh --models`.
+
 ## Setup
+
+**Step-by-step guide (German): [docs/EINRICHTUNG.md](docs/EINRICHTUNG.md)**, covering a new Mac or Windows PC, what to copy over by hand, and troubleshooting.
+
+```sh
+git clone https://github.com/FabianLampe/jarvis-desktop.git
+cd jarvis-desktop && git checkout macos-jarvis
+```
 
 macOS:
 
 ```sh
-./start_jarvis_mac.sh --setup      # creates .venv, installs requirements (+ voice), runs the check
+./start_jarvis_mac.sh --setup
 ```
 
-Windows:
+Windows: double-click `setup_windows.bat`.
 
-```bat
-py -3.11 -m venv .venv
-.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
+Both run the same steps: find (or offer to install) Python → create `.venv` and install `requirements.txt` + `requirements-voice.txt` → create `.env` and `config.local.yaml` → install/start Ollama and, after asking, show the detected hardware and recommended tier, pull the models of the active profile → ask for location access (weather) → run the environment check. Running it again skips what is already there. Everything Python-related goes into `.venv` only; no system upgrades. First use of document search downloads the embedding model (~1 GB, once).
 
-Everything is installed into `.venv` only; no system upgrades. First use of document search downloads the embedding model (~1 GB, once).
+### Per-device settings: `config.local.yaml`
+
+`config.yaml` is shared and committed. Settings for one device (music file, cloned voice, start links, weather location, a fixed profile, enabled integrations) go into `config.local.yaml` next to it. That file is git-ignored and overrides `config.yaml`: mappings are merged, lists replaced. Template: [`config.local.example.yaml`](config.local.example.yaml). `--check` shows whether a local file is active.
 
 ## Usage
 
 macOS:
 
 ```sh
-./start_jarvis_mac.sh               # desktop app + voice daemon (profile auto = mac)
+./start_jarvis_mac.sh               # desktop app + voice daemon (profile auto: by RAM)
 ./start_jarvis_mac.sh --daemon      # voice daemon only (the default start already launches it)
 ./start_jarvis_mac.sh --cli "Lege einen Ordner Test an"   # no GUI, confirmations asked in the terminal
 ./start_jarvis_mac.sh --check       # environment + model check
+./start_jarvis_mac.sh --models      # pull missing models of the active profile (asks first)
 ```
 
 Windows:
 
 ```bat
-start_jarvis.bat                  :: profile from config.yaml
+start_jarvis.bat                  :: profile from config.yaml / config.local.yaml
 start_jarvis.bat --profile dev    :: lightweight profile without the 7B model
 start_jarvis.bat --debug          :: open WebView devtools
 ```
@@ -69,13 +92,14 @@ Controls: click the orb to toggle the chat panel, drag to move it, scroll over i
 
 ### Voice
 
+The setup already installs the voice packages. On macOS the default start launches the voice daemon too; on Windows start it next to the app:
+
 ```bat
-.venv\Scripts\python.exe -m pip install -r requirements-voice.txt
 .venv\Scripts\python.exe -m voice_daemon.selfcheck
 start_daemon.bat
 ```
 
-Say "Hey Jarvis" to start. Microphone, model, voice, sensitivity and conversation window are set under `voice:` in `config.yaml`.
+Say "Hey Jarvis" to start. Microphone, model, voice, sensitivity and conversation window are set under `voice:` in `config.yaml` (per device: `config.local.yaml`).
 
 ### Daily briefing
 
@@ -83,7 +107,20 @@ Triggered by double clap, the voice command "Briefing", or the button in the pan
 
 - GitHub: set a read-only token as `JARVIS_GITHUB_TOKEN` in `.env`
 - Gmail: place an OAuth client in `.secrets/credentials.json`, then run `python -m jarvis_core.briefing.gmail --login`
-- Weather: set the location under `briefing.weather` in `config.yaml`
+- Weather: see [Weather location](#weather-location)
+
+### Weather location
+
+Weather in the briefing and in chat uses the device's location. The setup triggers the permission once; to run that step again: `.venv/bin/python -m jarvis_core.location --setup` (macOS) or `.venv\Scripts\python.exe -m jarvis_core.location --setup` (Windows). On macOS a small helper app, "Jarvis Standort", asks for location access; allow it under System Settings → Privacy & Security → Location Services. On Windows enable Settings → Privacy → Location → "Let desktop apps access your location". There is no IP-based lookup: without permission Jarvis says it does not know your location. Only the place name is logged, never coordinates. A location is reused for at most 30 minutes; if a new lookup fails or is too slow (e.g. the first briefing in the morning), Jarvis falls back to the last known location if it is less than 24 hours old.
+
+To use a fixed place instead (it takes precedence), put it in `config.local.yaml`:
+
+```yaml
+briefing:
+  weather: { lat: 52.52, lon: 13.40, ort: "Berlin" }
+```
+
+To switch location lookup off entirely: `briefing: { weather: { auto: false } }`.
 
 ## Panel controls
 
@@ -126,9 +163,9 @@ verwenden, damit das Ende der letzten Ansage zurückgemeldet wird.
 in `config.yaml` regeln die Pegel von 0 bis 1. `experience.music_file` kann alternativ
 einen lokalen Pfad setzen; eine Auswahl im Panel hat Vorrang.
 
-Auf diesem Mac ist die bereitgestellte Datei „ACDC - Back In Black (Official Video).mp3“
-aus dem Downloads-Ordner in `experience.music_file` eingetragen. Sie bleibt an ihrem
-ursprünglichen Speicherort; der Song wird nicht in das Projekt kopiert.
+Ein fester Pfad pro Gerät gehört in `config.local.yaml` (z. B. `experience: {music_file: "~/Music/…mp3"}`),
+nicht in die gemeinsame `config.yaml`. Die Datei bleibt an ihrem Speicherort; der Song wird
+nicht in das Projekt kopiert.
 
 `experience.startup_animation` aktiviert die Startsequenz,
 `experience.startup_briefing` das automatische Startbriefing. „Wake up“ ruft immer
@@ -156,7 +193,7 @@ Referenzen für den schrittweisen Interface-Aufbau:
 - **KONTEXT** (status bar + bar): tokens used of the model's context window (`num_ctx`), measured from Ollama (or estimated before the first answer). Yellow from 70 %, red from 90 %; Jarvis warns at 85 %. History is trimmed automatically at ~70 % so Ollama never silently cuts the start.
 - **■**: stops all running actions and speech.
 - **Parallel tasks**: every tool job runs as its own task, several at once (commands, research, documents … — LLM text generation itself is served one request at a time by Ollama). A task list above the chat shows each running task with its current step and a ✕ to cancel just that one. Ask "Was machst du gerade?" for an honest status; "Brich Aufgabe 2 ab" / "Brich alles ab" cancels. For long voice-started tasks Jarvis says what he is still doing every ~30 s, and prefixes announcements with "Aufgabe N" when several run.
-- **Weather**: "Wie wird das Wetter heute / morgen / in Berlin?" (Open-Meteo, no key, home location from `briefing.weather`).
+- **Weather**: "Wie wird das Wetter heute / morgen / in Berlin?" (Open-Meteo, no key; without a place name it uses the device's current location, or the fixed place from `briefing.weather` — see [Weather location](#weather-location)).
 - **Follow-ups**: "Ja", "Mach das", "Bitte" after an offer runs the previous request instead of being ignored.
 
 Only one app and one daemon can run: a second start exits with a message (lock files in the data folder).
@@ -165,12 +202,14 @@ Logs: `~/Library/Application Support/Jarvis/logs/{app,daemon}.log`.
 
 ### Automatic reasoning
 
-The `mac` profile uses `qwen3.6:35b` automatically for complex chat/tool requests. Install it once if missing:
+The `large` tier (formerly `mac`) uses `qwen4:35b-a3b` automatically for complex chat/tool requests (needs Ollama ≥ 0.40.21). Install it once if missing:
 
 ```sh
-ollama pull qwen3.6:35b
+./start_jarvis_mac.sh --models      # or: ollama pull qwen4:35b-a3b
 ./start_jarvis_mac.sh --check
 ```
+
+The smaller profiles (`mid`, `small`, `lite`, `home`) have no reasoning model and keep the plain routing.
 
 Restart Jarvis after changing the configuration. No special wording or Schwerlast toggle is needed: try
 “Analysiere, warum mein Python-Skript langsam wird” or “Erstelle einen Projektordner, schreibe eine README und prüfe den Inhalt”.
@@ -272,7 +311,9 @@ jarvis_core/    UI-independent core: config, persona, router, Ollama client, cha
                 toolagent.py (multi-step tool control), memory/ (SQLite, documents, reminders),
                 integrations/, browser agent, briefing, cli.py, doctor.py
 voice_daemon/   wake word, speech-to-text, speech output, WebSocket link
-config.yaml     profiles (dev, home), orb parameters, voice and browser settings
+config.yaml     shared settings: profiles (lite, small, mid, large, home, dev), orb, voice, browser …
+config.local.yaml  per-device overrides (git-ignored; template config.local.example.yaml)
+scripts/        setup_windows.ps1 (called by setup_windows.bat), model and code benchmarks
 docs/           architecture decisions (ADRs) and design specs
 tests/          pytest suite
 ```

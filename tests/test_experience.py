@@ -426,8 +426,8 @@ def test_briefing_data_reaches_the_ui_before_ready(xp):
 
 
 def test_start_windows_open_on_boot_but_not_after_reboot(xp):
-    urls = xp.host._cfg.experience.open_on_start
-    assert urls, 'config.yaml sollte Startlinks enthalten'
+    urls = ('https://calendar.google.com/calendar/r/day', 'https://github.com/example/repo/issues')
+    xp.host._cfg = replace(xp.host._cfg, experience=replace(xp.host._cfg.experience, open_on_start=urls))
     xp.start('boot')
     wait_for(lambda: len(xp.opened) == len(urls))
     assert xp.opened == list(urls)
@@ -441,7 +441,25 @@ def test_start_windows_open_on_boot_but_not_after_reboot(xp):
 
 def test_config_only_accepts_web_links_to_open(tmp_path):
     path = tmp_path / 'config.yaml'
-    path.write_text(open('config.yaml', encoding='utf-8').read().replace(
-        '    - "https://calendar.google.com/calendar/r/day"',
-        '    - "https://calendar.google.com/calendar/r/day"\n    - "file:///etc/passwd"'), encoding='utf-8')
-    assert all(u.startswith('https://') for u in load(str(path)).experience.open_on_start)
+    path.write_text('experience:\n  open_on_start:\n    - "https://calendar.google.com/calendar/r/day"\n'
+                    '    - "file:///etc/passwd"\n', encoding='utf-8')
+    assert load(str(path)).experience.open_on_start == ('https://calendar.google.com/calendar/r/day',)
+
+
+@pytest.mark.parametrize('os_name, auto, detail', [
+    ('macos', True, 'Standort unbekannt — Ortungsdienste für „Jarvis Standort“ erlauben'),
+    ('windows', True, 'Standort unbekannt — Windows-Position für Desktop-Apps erlauben'),
+    ('macos', False, 'Kein Ort eingetragen (Ortung aus)'),
+])
+def test_startup_check_hints_at_location_when_place_unknown(xp, monkeypatch, os_name, auto, detail):
+    from jarvis_core import location
+    monkeypatch.setattr(location, 'current', lambda: type('P', (), {'name': os_name})())
+    xp.host._cfg = replace(xp.host._cfg, briefing=replace(xp.host._cfg.briefing, weather_auto=auto,
+                                                          weather_lat=None, weather_lon=None))
+    xp.host.collect = lambda: {'datetime': 'x', 'weather': None, 'place_known': False, 'mails': [], 'issues': [],
+                               'system': {}, 'repo': None}
+    assert xp.start('boot')['ok']
+    wait_for(lambda: xp.state['phase'] == 'ready')
+    step = next(s for s in xp.state['steps'] if s['id'] == 'briefing')
+    assert step['state'] == 'warn'
+    assert step['detail'] == detail

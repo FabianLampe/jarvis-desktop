@@ -1,19 +1,22 @@
-# J.A.R.V.I.S. — Konfiguration
-# Profile: dev (Arbeits-PC, Radeon, kein 7B) | home (Windows, GTX 1660 Ti, 7B-Schwerlast)
-#          mac (Apple Silicon, Unified Memory)
-# auto = mac auf macOS, sonst home
+# J.A.R.V.I.S. — Konfiguration (gilt für jedes Gerät, wird eingecheckt)
+# Eigene, gerätespezifische Werte (Musikdatei, Stimme, Startlinks, anderes Profil …) gehören in
+# config.local.yaml daneben — wird nie eingecheckt und überschreibt Werte von hier.
+# Vorlage: config.local.example.yaml
+#
+# Profile: lite | small | mid | large | home | dev
+#          (home = Windows mit 6-GB-Nvidia und Klonstimme (XTTS) auf der GPU, dev = Minimalmodell zum Entwickeln)
+# auto = nach Hardware: Mac nach Arbeitsspeicher; Windows nach Nvidia-Grafikspeicher, sonst Arbeitsspeicher
+# (frühere Namen mac, mac-mid, mac-small gelten weiter als large, mid, small)
 profile: auto
 
 # Start-/Aufwachsequenz. Audiodatei alternativ über „Musik wählen“ im Panel setzen.
 experience:
   startup_animation: true
   startup_briefing: true
-  music_file: "/Users/fabian/Downloads/ACDC - Back In Black (Official Video).mp3"
+  music_file: null          # eigene Datei: im Panel „Musik wählen“ oder in config.local.yaml
   music_volume: 0.2         # während der Systemprüfung
   music_duck_volume: 0.03   # unter dem gesprochenen Briefing
-  open_on_start:            # gehen beim Systemstart im Standardbrowser auf (nicht bei Neustart/Aufwachen)
-    - "https://calendar.google.com/calendar/r/day"
-    - "https://github.com/FabianLampe/jarvis-desktop/issues"
+  open_on_start: []         # Links, die beim Systemstart im Browser aufgehen (nicht bei Neustart/Aufwachen)
 
 # Fensterhintergrund: dark = durchgehend dunkle Fläche (gut bei hellem Wallpaper)
 #                     transparent = nur der Orb schwebt, Desktop scheint durch
@@ -39,7 +42,7 @@ ollama:
 reasoning:
   mode: "auto"           # auto = nach Aufgabe / Werkzeugfehler; on = immer; off = keine automatische Eskalation
   max_tokens: 8192        # Thinking + Antwort je Aufruf; effektiv min(max_tokens, num_ctx/3).
-                          # Code-Benchmark: qwen3.8 mit Thinking braucht bei schweren Aufgaben bis ~6900 Tokens
+                          # Code-Benchmark: qwen4 mit Thinking braucht bei schweren Aufgaben bis ~5500 Tokens (qwen3.8 bis ~6900)
   timeout_s: 240          # Generierungsbudget (Benchmark: bis ~170 s); Befehle haben eigene Werkzeug-Zeitlimits
 
 voice_ws:                  # Schnittstelle App ↔ Sprach-Daemon
@@ -55,20 +58,22 @@ browser:                   # Browser-Steuerung (chrome-devtools-mcp, braucht Nod
   search_engine: "google"
 
 briefing:                  # Tagesbriefing (Doppelklatsch / „Briefing" / Panel-Knopf)
-  github_repo: "FabianLampe/jarvis-desktop"   # offene Issues (Token: JARVIS_GITHUB_TOKEN in .env)
+  github_repo: null                   # z. B. "name/repo" in config.local.yaml — offene Issues (Token: JARVIS_GITHUB_TOKEN in .env)
   github_issue_limit: 20
   gmail_enabled: true                 # Gmail nur-lesen (Setup: python -m jarvis_core.briefing.gmail --login)
   gmail_max: 10
-  weather: { lat: 53.55, lon: 9.99, ort: "Hamburg" }   # dein Ort für Open-Meteo
+  weather:                          # Ort für Open-Meteo
+    auto: true                      # Ortung über die Systemortung (Ortungsdienste); keine IP-Ortung
+    # fester Ort statt Ortung (besser in config.local.yaml): lat: 52.52, lon: 13.40, ort: "Berlin"
 
 voice:                     # Sprach-Daemon (start_daemon.bat)
   wake_word: "hey_jarvis"  # vortrainiertes openWakeWord-Modell — akzent-robust
   wake_threshold: 0.55     # 0–1; niedriger = empfindlicher
   interrupt_threshold: 0.6  # „Hey Jarvis“ mitten in seine Antwort = unterbrechen (niedrig = empfindlich)
   stt_model: "large-v3-turbo"  # faster-whisper auf CPU; genauer als "small" (Fallback automatisch), ~1,5 s je Befehl
-  stt_threads: 12          # CPU-Threads der Spracherkennung (0 = Standard); 12 ≈ 2× schneller
+  stt_threads: 0           # CPU-Threads der Spracherkennung (0 = Standard); mehr ≈ schneller, max. Kernzahl
   stt_language: "de"       # Deutsch erzwungen — kein Auto-Detect mehr
-  tts_engine: "qwen"       # qwen = Qwen3-TTS (MLX, .venv-qwen) · auto = xtts, sobald Referenz-WAV + coqui-tts da sind, sonst edge · xtts · voicebox (lokaler Server) · edge (Internet) · system (offline: macOS `say`)
+  tts_engine: "auto"       # qwen = Qwen3-TTS (MLX, .venv-qwen) · auto = xtts, sobald Referenz-WAV + coqui-tts da sind, sonst edge · xtts · voicebox (lokaler Server) · edge (Internet) · system (offline: macOS `say`)
   xtts_speaker_wav: "voice_daemon/assets/jarvis_reference.wav"  # aus „Jarvis voice.mp3"
   xtts_device: "auto"      # auto | cuda | mps | cpu — macOS: cpu ist am schnellsten (RTF ~0,6, gemessen); mps RTF ~2 — cuda: RTF ~0,6, teilt sich das VRAM mit dem LLM
   qwen_ref_audio: "voice_daemon/assets/jarvis_reference.wav"   # tts_engine: qwen — Referenz (./start_jarvis_mac.sh --voice-ref)
@@ -121,18 +126,34 @@ profiles:
     heavy: "qwen2.5:7b"
     gpu_monitor: true
     num_ctx: 2048
-  mac:
-    # Apple Silicon (M5 Pro, 48 GB Unified Memory) — gemessen 2026-10-28, siehe README.
+  mid:                      # z. B. Apple Silicon 24–39 GB oder Nvidia ab 12 GB: 14B-Modell für alles (~9 GB)
+    general: "qwen2.5:14b"
+    coder: "qwen2.5:14b"
+    heavy: null
+    num_ctx: 8192
+  small:                    # z. B. Apple Silicon 12–23 GB oder Nvidia ab 6 GB: 7B-Modell (~4,7 GB)
+    general: "qwen2.5:7b"
+    coder: "qwen2.5:7b"
+    heavy: null
+    num_ctx: 8192
+  lite:                     # wenig Speicher (z. B. 8 GB): 3B-Modell (~1,9 GB)
+    general: "qwen2.5:3b"
+    coder: "qwen2.5:3b"
+    heavy: null
+    num_ctx: 4096
+  large:
+    # Apple Silicon ab 40 GB Unified Memory (oder Nvidia ab 24 GB VRAM mit 48 GB RAM), Download ~56 GB — gemessen 2026-10-28, siehe README.
     # Benchmark 2026-11-03 (scripts/model_bench.py, 16 Jarvis-Aufgaben):
     #   gemma4:26b ohne Thinking 94,8 % bei ~1,8 s → bleibt resident für Chat und Werkzeuge.
-    #   qwen3.8:27b mit Thinking 97,5 % bei ~16 s, denkt am knappsten → Reasoning/Schwerlast
-    #   (wird bei Bedarf eingewechselt, ~2 s Ladezeit; gemma4 danach zurückgeladen).
+    # Benchmark 2026-12-04: qwen4:35b-a3b (MoE, 3B aktiv, geladen 24 GB, braucht Ollama ≥ 0.40.21) löst
+    #   qwen3.8:27b als Reasoning/Schwerlast ab — Jarvis-Aufgaben 98 % vs. 100 %, Code 94 % vs. 72 %,
+    #   2–3× schneller (wird bei Bedarf eingewechselt, ~4 s Ladezeit; gemma4 danach zurückgeladen).
     general: "gemma4:26b"
     coder: "gemma4:26b"
     agent: "gemma4:26b"     # Modell mit zuverlässigem Tool-Calling
     quick: "qwen2.5:7b"     # Schnellspur: beantwortet Zwischenfragen, solange eine Aufgabe das große Modell belegt
-    heavy: "qwen3.8:27b"    # manuell wählbare Schwerlast
-    reasoning: "qwen3.8:27b" # automatisch bei komplexen Aufgaben, mit Thinking
+    heavy: "qwen4:35b-a3b"  # manuell wählbare Schwerlast
+    reasoning: "qwen4:35b-a3b" # automatisch bei komplexen Aufgaben, mit Thinking
     gpu_monitor: false      # kein nvidia-smi; RAM-Anzeige deckt Unified Memory ab
     num_ctx: 24576          # ≥ 3 × reasoning.max_tokens, sonst wird die Antwort auf num_ctx/3 gekappt
 
@@ -220,7 +241,7 @@ memory:
 
 # Integrationen — jede einzeln aktivierbar. Zugangsdaten stehen in .env (nie hier).
 integrations:
-  google_calendar: { enabled: true }   # .secrets/credentials.json + Login, siehe README
+  google_calendar: { enabled: false }  # .secrets/credentials.json + Login, siehe README
   spotify:         { enabled: false }   # JARVIS_SPOTIFY_CLIENT_ID (+ Login)
   home_assistant:  { enabled: false }   # JARVIS_HA_URL, JARVIS_HA_TOKEN
   telegram:        { enabled: false }   # JARVIS_TELEGRAM_TOKEN, JARVIS_TELEGRAM_CHAT_ID

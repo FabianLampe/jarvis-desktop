@@ -6,6 +6,7 @@ from typing import Optional
 
 import requests
 
+from .. import location
 from .registry import Tool, ToolContext, ToolError, ToolResult
 
 _CODES = {0: "klar", 1: "überwiegend klar", 2: "teils bewölkt", 3: "bewölkt", 45: "neblig", 48: "Reifnebel",
@@ -71,12 +72,14 @@ def clothing_advice(tmin: float, tmax: float, rain_pct, mm, wind: float, code: i
 
 
 def weather(ctx: ToolContext, a: dict) -> ToolResult:
-    b = ctx.cfg.briefing
     place = str(a.get("place") or "").strip()
     if place:
         lat, lon, name = _geocode(place)
     else:
-        lat, lon, name = b.weather_lat, b.weather_lon, b.weather_ort
+        here = location.resolve(ctx.cfg)
+        if here is None:
+            raise ToolError(location.unknown_hint(ctx.cfg))
+        lat, lon, name = here.lat, here.lon, location.place_label(here)
     day = _DAYS.get(str(a.get("when") or "heute").lower(), 0)
     try:
         r = requests.get("https://api.open-meteo.com/v1/forecast", timeout=TIMEOUT, params={
@@ -112,8 +115,8 @@ def weather(ctx: ToolContext, a: dict) -> ToolResult:
 def tools() -> list[Tool]:
     S = {"type": "string"}
     return [Tool("weather", "weather",
-                 "Wettervorhersage für heute, morgen oder übermorgen (Open-Meteo). Ohne place: Heimatort.",
-                 {"place": {**S, "description": "Ort, z. B. Berlin (leer = Heimatort)"},
+                 "Wettervorhersage für heute, morgen oder übermorgen (Open-Meteo). Ohne place: aktueller Standort.",
+                 {"place": {**S, "description": "Ort, z. B. Berlin (leer = aktueller Standort)"},
                   "when": {**S, "enum": ["heute", "morgen", "übermorgen"]},
                   "advice": {"type": "boolean", "description": "true bei „Brauche ich eine Jacke/einen Schirm?“, „Was soll ich anziehen?“: hängt einen Kleidungsrat an"}},
                  (), weather,

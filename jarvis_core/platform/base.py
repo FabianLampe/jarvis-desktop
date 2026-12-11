@@ -81,6 +81,11 @@ class PlatformAdapter:
         """(belegt_MB, gesamt_MB) dedizierter GPU-Speicher oder None."""
         return None
 
+    def work_area(self) -> Optional[tuple[int, int, int, int]]:
+        """Nutzbarer Bereich des Hauptbildschirms (x, y, Breite, Höhe; oben links),
+        ohne Menüleiste/Dock bzw. Taskleiste. None = unbekannt (ganzer Bildschirm)."""
+        return None
+
     def screenshot(self, path: Path) -> None:
         raise PlatformError("Screenshots auf dieser Plattform nicht unterstützt")
 
@@ -103,6 +108,10 @@ class PlatformAdapter:
 
     def set_volume(self, percent: int) -> None:
         raise PlatformError("Lautstärkesteuerung nicht unterstützt")
+
+    def locate(self, timeout_s: float = 30) -> Optional[dict]:
+        """Aktueller Standort {lat, lon, accuracy_m, name} oder None (nicht verfügbar/verweigert)."""
+        return None
 
     def chrome_candidates(self) -> list[str]:
         return []

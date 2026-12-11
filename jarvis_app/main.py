@@ -56,19 +56,25 @@ def _fail_webview2() -> None:
     sys.exit(1)
 
 
+def _configure_logging(debug: bool) -> None:
+    logging.basicConfig(
+        level=logging.DEBUG if debug else logging.INFO,
+        format="%(asctime)s %(name)s %(levelname)s: %(message)s", datefmt="%H:%M:%S")
+    # urllib3 schreibt auf DEBUG jede Anfrage-URL ins Log — beim Wetter samt Koordinaten.
+    logging.getLogger("urllib3").setLevel(logging.INFO)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="J.A.R.V.I.S. Desktop-App")
     parser.add_argument("--config", default=str(core_config.default_config_path()))
-    parser.add_argument("--profile", choices=("dev", "home", "mac"),
+    parser.add_argument("--profile", choices=("auto", "lite", "small", "mid", "large", "home", "dev", "mac", "mac-mid", "mac-small"),
                         help="Konfig-Profil überschreiben (Standard: auto)")
     parser.add_argument("--debug", action="store_true",
                         help="WebView-Devtools aktivieren")
     parser.add_argument("--reboot", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
 
-    logging.basicConfig(
-        level=logging.DEBUG if args.debug else logging.INFO,
-        format="%(asctime)s %(name)s %(levelname)s: %(message)s", datefmt="%H:%M:%S")
+    _configure_logging(args.debug)
 
     core_config.load_env_file()
     from jarvis_core.platform import current as _cur

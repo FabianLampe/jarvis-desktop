@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 import yaml
+
+if TYPE_CHECKING:
+    from .hardware import Hardware
 
 DEFAULT_ORB: dict[str, Any] = {
     # Abgesegnete Engine-Parameter (Design-Spec 2026-06-11, Seed 5)
@@ -93,13 +97,14 @@ class BrowserConfig:
 
 @dataclass(frozen=True)
 class BriefingConfig:
-    github_repo: str = "FabianLampe/jarvis-desktop"
+    github_repo: Optional[str] = None
     github_issue_limit: int = 20
     gmail_enabled: bool = True
     gmail_max: int = 10
-    weather_lat: float = 53.55
-    weather_lon: float = 9.99
-    weather_ort: str = "Hamburg"
+    weather_auto: bool = True             # Systemortung, wenn kein fester Ort (lat+lon) gesetzt ist
+    weather_lat: Optional[float] = None
+    weather_lon: Optional[float] = None
+    weather_ort: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -256,6 +261,39 @@ class ConfigError(ValueError):
     """Ungültige config.yaml (z. B. doppelte Schlüssel)."""
 
 
+_TRUE_WORDS = {"true", "ja", "yes", "on", "an"}
+_FALSE_WORDS = {"false", "nein", "no", "off", "aus"}
+
+
+def _weather_auto(value) -> bool:
+    """briefing.weather.auto: bool oder true/false/ja/nein (auch als Text, Groß-/Kleinschreibung egal)."""
+    if value is None:                      # „auto:“ ohne Wert: Standard (an)
+        return True
+    if isinstance(value, bool):
+        return value
+    word = str(value).strip().lower()
+    if word in _TRUE_WORDS:
+        return True
+    if word in _FALSE_WORDS:
+        return False
+    raise ConfigError(f"briefing.weather.auto muss true oder false sein, nicht {value!r}")
+
+
+def _coordinate(value, limit: float) -> float:
+    """briefing.weather.lat/lon als Zahl mit Punkt; „52,52“ (deutsches Komma) oder Text -> klare Meldung."""
+    try:
+        if isinstance(value, bool):
+            raise TypeError
+        num = float(value)
+    except (TypeError, ValueError):
+        raise ConfigError("briefing.weather.lat/lon müssen Zahlen mit Punkt sein, z. B. 52.52 "
+                          f"(nicht {value!r})") from None
+    if not -limit <= num <= limit:
+        raise ConfigError(f"briefing.weather.lat muss zwischen -90 und 90, lon zwischen -180 und 180 liegen "
+                          f"(nicht {value!r})")
+    return num
+
+
 class _UniqueKeyLoader(yaml.SafeLoader):
     """SafeLoader, der doppelte Schlüssel ablehnt — YAML überschreibt sie sonst still."""
 
@@ -294,16 +332,51 @@ _FALLBACK_PROFILES = {
             "heavy": None, "gpu_monitor": False, "num_ctx": 2048},
     "home": {"general": "qwen2.5:3b", "coder": "qwen2.5:3b",
              "heavy": "qwen2.5:7b", "gpu_monitor": True, "num_ctx": 2048},
-    # Apple Silicon, Unified Memory: größeres Modell möglich, kein nvidia-smi
-    "mac": {"general": "qwen2.5:14b", "coder": "qwen2.5:14b", "heavy": None,
-            "gpu_monitor": False, "num_ctx": 8192},
+    # Stufen (profile: auto wählt nach Hardware, siehe hardware.recommend_tier); gpu_monitor fehlt
+    # absichtlich ⇒ gilt, wenn nvidia-smi vorhanden ist
+    "large": {"general": "qwen2.5:14b", "coder": "qwen2.5:14b", "heavy": None,
+              "gpu_monitor": False, "num_ctx": 8192},
+    "mid": {"general": "qwen2.5:14b", "coder": "qwen2.5:14b", "heavy": None, "num_ctx": 8192},
+    "small": {"general": "qwen2.5:7b", "coder": "qwen2.5:7b", "heavy": None, "num_ctx": 8192},
+    "lite": {"general": "qwen2.5:3b", "coder": "qwen2.5:3b", "heavy": None, "num_ctx": 4096},
 }
 
+# Frühere Profilnamen gelten weiter (config.local.yaml, --profile)
+PROFILE_ALIASES: dict[str, str] = {"mac": "large", "mac-mid": "mid", "mac-small": "small"}
 
-def default_profile_name() -> str:
-    """profile: auto ⇒ mac auf macOS, sonst home (bisheriges Windows-Verhalten)."""
-    import sys
-    return "mac" if sys.platform == "darwin" else "home"
+
+def total_ram_gb() -> float:
+    try:
+        import psutil
+        return psutil.virtual_memory().total / 2**30
+    except Exception:  # psutil fehlt (sehr frühe Einrichtung) ⇒ kein Raten nach oben
+        return 0.0
+
+
+def default_profile_name(hw: "Hardware | None" = None) -> str:
+    """profile: auto ⇒ Stufe nach erkannter Hardware (lite | small | mid | large)."""
+    from .hardware import detect, recommend_tier
+    return recommend_tier(hw if hw is not None else detect())
+
+
+def local_config_path(path: str | Path) -> Path:
+    """Gerätespezifische Ergänzung neben config.yaml (nie eingecheckt)."""
+    return Path(path).with_name("config.local.yaml")
+
+
+def _deep_merge(base: dict, extra: dict) -> dict:
+    """extra überschreibt base; Zuordnungen werden rekursiv zusammengeführt, Listen ersetzt."""
+    out = dict(base)
+    for k, v in extra.items():
+        out[k] = _deep_merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    data = yaml.load(path.read_text(encoding="utf-8"), Loader=_UniqueKeyLoader) or {}
+    if not isinstance(data, dict):
+        raise ConfigError(f"{path.name}: YAML-Zuordnung erwartet")
+    return data
 
 DEFAULT_BROWSER: dict[str, Any] = {
     "enabled": True,
@@ -315,11 +388,11 @@ DEFAULT_BROWSER: dict[str, Any] = {
 }
 
 DEFAULT_BRIEFING: dict[str, Any] = {
-    "github_repo": "FabianLampe/jarvis-desktop",
+    "github_repo": None,
     "github_issue_limit": 20,
     "gmail_enabled": True,
     "gmail_max": 10,
-    "weather": {"lat": 53.55, "lon": 9.99, "ort": "Hamburg"},
+    "weather": {"auto": True},
 }
 
 
@@ -362,15 +435,22 @@ def _domains(raw) -> tuple[str, ...]:
 
 def load(path: str | Path | None = None,
          profile_override: str | None = None) -> AppConfig:
-    """Lädt config.yaml; fehlende Werte werden mit sinnvollen Defaults gefüllt."""
+    """Lädt config.yaml (+ config.local.yaml daneben, falls vorhanden); fehlende Werte werden
+    mit sinnvollen Defaults gefüllt. JARVIS_NO_LOCAL_CONFIG=1 ignoriert die lokale Datei."""
+    import os
     raw: dict[str, Any] = {}
     if path is not None and Path(path).is_file():
-        raw = yaml.load(Path(path).read_text(encoding="utf-8"), Loader=_UniqueKeyLoader) or {}
+        raw = _read_yaml(Path(path))
+    if path is not None and not os.environ.get("JARVIS_NO_LOCAL_CONFIG"):
+        local = local_config_path(path)
+        if local.is_file():
+            raw = _deep_merge(raw, _read_yaml(local))
 
     profiles = {**_FALLBACK_PROFILES, **(raw.get("profiles") or {})}
     name = profile_override or raw.get("profile", "auto")
     if name == "auto":
         name = default_profile_name()
+    name = PROFILE_ALIASES.get(name, name)
     if name not in profiles:
         raise ValueError(f"Unbekanntes Profil {name!r} — verfügbar: {sorted(profiles)}")
     p = {**_FALLBACK_PROFILES.get(name, {}), **(profiles[name] or {})}
@@ -393,10 +473,14 @@ def load(path: str | Path | None = None,
 
     br = {**DEFAULT_BRIEFING, **(raw.get("briefing") or {})}
     w = {**DEFAULT_BRIEFING["weather"], **(br.get("weather") or {})}
+    fixed = w.get("lat") is not None and w.get("lon") is not None
     briefing = BriefingConfig(
-        github_repo=str(br["github_repo"]), github_issue_limit=int(br["github_issue_limit"]),
+        github_repo=str(br["github_repo"]) if br["github_repo"] else None, github_issue_limit=int(br["github_issue_limit"]),
         gmail_enabled=bool(br["gmail_enabled"]), gmail_max=int(br["gmail_max"]),
-        weather_lat=float(w["lat"]), weather_lon=float(w["lon"]), weather_ort=str(w["ort"]),
+        weather_auto=_weather_auto(w.get("auto", True)),
+        weather_lat=_coordinate(w["lat"], 90) if fixed else None,
+        weather_lon=_coordinate(w["lon"], 180) if fixed else None,
+        weather_ort=str(w["ort"]) if w.get("ort") else None,
     )
 
     t = raw.get("tools") or {}
@@ -472,7 +556,8 @@ def load(path: str | Path | None = None,
             general=p["general"],
             coder=p["coder"],
             heavy=p.get("heavy"),
-            gpu_monitor=bool(p.get("gpu_monitor", False)),
+            gpu_monitor=(bool(p["gpu_monitor"]) if "gpu_monitor" in p
+                         else shutil.which("nvidia-smi") is not None),
             num_ctx=int(p.get("num_ctx", 2048)),
             agent=p.get("agent"),
             quick=p.get("quick"),

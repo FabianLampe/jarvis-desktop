@@ -4,13 +4,17 @@ Diese Liste wird bei jeder Arbeitssitzung am Projekt aktualisiert: Neues kommt d
 mit Datum nach unten unter „Erledigt“. Prioritäten: **Hoch** = stört im Alltag oder blockiert etwas,
 **Mittel** = deutlicher Gewinn, **Niedrig** = nett zu haben.
 
-Stand: 2026-11-20
+Stand: 2026-12-11
 
 ## Entscheidungen, die Fabian treffen muss
 
 - [ ] **Bildgenerierung einschalten?** Programm-Umgebung `.venv-mflux` (1,3 GB) liegt bereit. Es fehlt das
       Modell: ca. 34 GB (FLUX schnell, beste Qualität) oder ca. 6 GB (Z-Image-Turbo 4-bit). Neben gemma4 wird
       der Arbeitsspeicher knapp. Danach `image_generation.enabled: true` in `config.yaml`.
+- [ ] **qwen4:35b-a3b auch als Hauptmodell statt gemma4:26b?** Benchmark 2026-12-04 (je ein Lauf, gemischt):
+      Jarvis-Aufgaben 90 % vs. 81 %, Code ohne Thinking 82 % vs. 94 %, etwas langsamer (64 vs. 79 Tokens/s).
+      Vorteil: ein Modell für alles (Thinking an/aus), kein Einwechseln mehr. Vor der Entscheidung einen
+      zweiten Messlauf machen (gemma4 schwankte zwischen 81 % und 95 %).
 - [ ] **Kurzbefehle ohne Rückfrage:** Welche Kurzbefehle dürfen direkt laufen? → `shortcuts.allowed` in
       `config.yaml` (z. B. ein Kurzbefehl „Nicht stören an“).
 
@@ -22,8 +26,28 @@ Stand: 2026-11-20
 - [ ] Ortungsdienste für Terminal – sonst bleibt der WLAN-Name in der Netzwerkübersicht verborgen
 - [ ] Kurzbefehl für „Nicht stören“ anlegen (macOS bietet dafür keinen direkten Befehl)
 
+## Einrichtung auf Fabians Windows-PC
+
+- [ ] **Dort `profile: home` in `config.local.yaml` setzen.** Seit den Modellstufen wählt `auto` auf der
+      GTX 1660 Ti (6 GB) die Stufe `small` (qwen2.5:7b, 8k Kontext); zusammen mit der Klonstimme (XTTS) auf
+      der Grafikkarte reicht der Grafikspeicher nicht.
+
 ## Noch nicht live getestet
 
+- [ ] **Windows-Einrichtung** (`setup_windows.bat` → `scripts/setup_windows.ps1`) auf einem echten Windows-PC:
+      winget-Installation von Python 3.11 und Ollama, Modell-Download, Start danach
+- [ ] Einrichtung auf einem **kleineren Mac** (Stufe `small`/`mid`): Antwortqualität und Tempo der
+      kleineren Modelle im Alltag, ggf. bessere Modellwahl je Speichergröße; Stufenwahl (`--models --choose`)
+- [ ] **Stufenerkennung und Standort auf echtem Windows** (mit und ohne Nvidia-Karte): `nvidia-smi`-Auswertung,
+      empfohlene Stufe, Ortung über WinRT (die API-Namen sind ungeprüft) samt Freigabetext
+- [ ] **Erstes Startbriefing nach einer Nacht** (Standort-Zwischenspeicher abgelaufen): schafft die Ortung
+      es dank Vorab-Ortung beim App-Start in die Briefing-Zeit, oder kommt der 24-h-Ersatz bzw. „Wetter gerade
+      nicht erreichbar“?
+- [ ] **Ortungsfreigabe mit anderem Python** als Homebrew (python.org-Installer, pyenv, uv): startet die
+      Hilfs-App „Jarvis Standort“ den Interpreter, und erscheint der Freigabedialog?
+- [ ] **Mac ohne Command Line Tools:** Hilfs-App nutzt den mitgelieferten Starter, kein Dialog
+      „Entwicklerwerkzeuge installieren“
+- [ ] **Windows mit `profile: home` + XTTS:** Grafikspeicher reicht, Hinweis der Umgebungsprüfung verschwindet
 - [ ] Kamerafoto und Gesichtsanalyse (`camera_look`) – wartet auf Kamerafreigabe
 - [ ] Kamera beobachten (`camera_watch_start`) mit echter Bewegung und Sprachmeldung
 - [ ] Kurzbefehl tatsächlich ausführen (`shortcut_run`)
@@ -32,6 +56,8 @@ Stand: 2026-11-20
 - [ ] In eine App tippen (`app_type_text`) inkl. Abbruch, wenn die App nicht nach vorne kommt
 - [ ] Wächter in der laufenden App: Meldung bei Termin/Platte/Akku und per Stimme
 - [ ] Bild in den Chat einfügen/hineinziehen in der echten Oberfläche
+- [ ] Windows: Panel-Fenster lässt die Taskleiste noch nicht frei (`work_area` nur für macOS umgesetzt,
+      unter Windows zählt der ganze Bildschirm)
 
 ## Fähigkeiten – offen
 
@@ -64,8 +90,44 @@ Stand: 2026-11-20
 
 - Gesichtserkennung/Identifizierung von Personen (biometrische Daten).
 - Automatische Modell-Downloads ohne Rückfrage.
+- Linux-Unterstützung – später, eigenes Projekt (Plattform `other` bleibt ohne neue Funktionen).
 
 ## Erledigt
+
+### 2026-12-11
+
+- Modellstufen nach Hardware: `profile: auto` wählt `lite`/`small`/`mid`/`large` aus Apple-Silicon-Speicher
+  bzw. Nvidia-Grafikspeicher (CPU höchstens `small`); alte Namen `mac`/`mac-mid`/`mac-small` bleiben Aliasse.
+  Die Einrichtung zeigt Hardware und Empfehlung und lässt per `--models --choose` eine andere Stufe wählen;
+  die Umgebungsprüfung nennt Hardware, Empfehlung, Profil und Standort.
+- Wetter nach Gerätestandort: macOS-Hilfs-App „Jarvis Standort“ (Ortungsdienste), unter Windows WinRT;
+  fester Ort in `config.local.yaml` hat Vorrang, `weather: {auto: false}` schaltet ab, keine IP-Ortung.
+  Die Einrichtung stößt die Freigabe an (`python -m jarvis_core.location --setup`).
+- Nachbesserungen Standort/Wetter: Vorab-Ortung beim App-Start; dauert die Ortung im Briefing zu lange,
+  Ersatz aus dem Zwischenspeicher (bis 24 h) bzw. „Wetter gerade nicht erreichbar“ statt Freigabe-Hinweis;
+  Hinweis passend zu macOS/Windows/Ortung aus; „An Ihrem Standort ist es …“ / „Aktueller Standort, heute: …“;
+  Füllsätze orten nie selbst; keine Koordinaten mehr im Log (Wetterfehler, urllib3 bei `--debug`);
+  Windows-Ortungsfehler als Warnung im Log; ohne Command Line Tools kein clang-Dialog; klare
+  Fehlermeldung bei `lat: 52,52`, `auto: "false"` gilt als aus; Umgebungsprüfung warnt bei XTTS auf kleiner
+  Nvidia-Karte. Tests berühren nie mehr den echten Datenordner oder die echte Ortung.
+- Persönliche Angaben (eigenes Repository, Hamburg, Gerätedaten des Entwicklers) aus README und
+  `config.yaml` entfernt; `briefing.github_repo` steht jetzt in der lokalen Konfiguration.
+- Jarvis lässt sich auf anderen Geräten einrichten: ein Befehl je System (`./start_jarvis_mac.sh --setup`,
+  `setup_windows.bat`) installiert nach Rückfrage Python, Ollama und die Modelle des passenden Profils.
+- `profile: auto` wählt auf dem Mac nach Arbeitsspeicher (`mac`, `mac-mid`, `mac-small`, `lite`).
+- Persönliche Einstellungen (Musikdatei, Startlinks, Klonstimme, Google Kalender) aus `config.yaml` in die
+  nicht eingecheckte `config.local.yaml` verschoben; Vorlage `config.local.example.yaml`.
+- Anleitung `docs/EINRICHTUNG.md` und README (Voraussetzungen, Profile, Einrichtung) aktualisiert.
+- Chat-Fenster wurde unten/rechts abgeschnitten, wenn der Orb tief oder am Rand lag: Das Fenster bleibt
+  jetzt im nutzbaren Bildschirmbereich (ohne Menüleiste/Dock), wird auf kleinen Bildschirmen gekürzt, und
+  der Orb kehrt beim Zuklappen an seinen Platz zurück.
+
+### 2026-12-04
+
+- Ollama auf 0.40.21 aktualisiert, qwen4:35b-a3b geladen und gegen gemma4:26b / qwen3.8:27b gebenchmarkt
+  (`scripts/model_bench.py`, `scripts/code_bench.py`).
+- Reasoning/Schwerlast im Mac-Profil auf qwen4:35b-a3b umgestellt (vorher qwen3.8:27b): Code 94 % vs. 72 %,
+  2–3× schneller; Jarvis sendet Denkstufe „medium“. Hauptmodell bleibt vorerst gemma4 (siehe oben).
 
 ### 2026-11-20
 - Kamerafoto mit Bild-/Gesichtsauswertung, Bilder in den Chat einfügen, Skripte schreiben + in VS Code öffnen

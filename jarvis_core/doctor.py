@@ -7,28 +7,24 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import sys
+from typing import Optional
 
 import requests
 
 from . import config as core_config
+from . import hardware, location
+from . import setup_models
+from .setup_models import installed_models, missing_models, profile_models
 from .platform import current
 
 
-def suggest_profile(ram_gb: float, arm_mac: bool) -> str:
-    """Grobe Modellempfehlung nach Arbeitsspeicher (Unified Memory auf Apple Silicon)."""
-    if arm_mac and ram_gb >= 32:
-        return "Modelle bis ~14B resident, 30B+ als Schwerlast (Profil mac)"
-    if ram_gb >= 16:
-        return "7–8B-Modell als Allrounder"
-    return "3–4B-Modell"
-
-
-def installed_models(host: str) -> list[str] | None:
-    try:
-        r = requests.get(host.rstrip("/") + "/api/tags", timeout=3)
-        return [m["name"] for m in r.json().get("models", [])] if r.ok else None
-    except requests.RequestException:
+def xtts_vram_hint(cfg, hw) -> Optional[str]:
+    """Klonstimme (XTTS) auf einer Nvidia-Karte unter 9 GB: Sprachmodell + XTTS passen oft nicht zusammen."""
+    engine = str(cfg.voice.get("tts_engine", "edge")).lower()
+    if engine not in ("xtts", "auto") or not hw.vram_gb or hw.vram_gb >= 9 or cfg.profile.name == "home":
         return None
+    return (f"  ⚠ Klonstimme (XTTS) und {cfg.profile.general} teilen sich {hw.vram_gb:.0f} GB Grafikspeicher — "
+            "falls es stockt: `profile: home` in config.local.yaml eintragen")
 
 
 def main() -> int:
@@ -47,8 +43,16 @@ def main() -> int:
         print("  ○ Node.js fehlt — Browser-Steuerung (npx chrome-devtools-mcp) nicht nutzbar")
     chrome = [c for c in pf.chrome_candidates() if shutil.which(c) or __import__("os").path.exists(c)]
     print(f"  chrome       {'gefunden' if chrome else 'nicht gefunden (Browser-Steuerung)'}")
-    print(f"  Empfehlung   {suggest_profile(info['ram_gb'], pf.name == 'macos' and info['arch'] == 'arm64')}")
-    print(f"\nProfil: {cfg.profile.name}")
+    hw = hardware.detect()
+    print(f"  Hardware     {hardware.describe(hw)}")
+    print(f"  Empfehlung   Stufe {hardware.recommend_tier(hw)}")
+    print(f"  Standort     {location.status_line(cfg)}")
+    local = core_config.local_config_path(core_config.default_config_path())
+    fixed = setup_models.fixed_local_profile(local)
+    print(f"\nProfil: {cfg.profile.name}" + (" (fest in config.local.yaml)" if fixed else "")
+          + (" · eigene Einstellungen: config.local.yaml" if local.is_file() else ""))
+    if hint := xtts_vram_hint(cfg, hw):
+        print(hint)
     from .tools.extension_utils import status_lines
     print("\nWerkzeug-Erweiterungen (lokaler Einrichtungsstatus):")
     for line in status_lines(cfg):
@@ -57,12 +61,13 @@ def main() -> int:
     if have is None:
         print(f"  ✗ Ollama unter {cfg.ollama_host} nicht erreichbar (App starten / `ollama serve`)"); problems += 1
     else:
-        wanted = {cfg.profile.general, cfg.profile.coder, cfg.profile.agent_model, cfg.profile.heavy,
-                  cfg.profile.quick, cfg.profile.reasoning} - {None}
-        for m in sorted(wanted):
-            ok = any(h == m or h.split(":")[0] == m for h in have)
+        missing = missing_models(cfg, have)
+        for m in profile_models(cfg):
+            ok = m not in missing
             print(f"  {'✓' if ok else '✗'} {m}" + ("" if ok else f"   → ollama pull {m}"))
             problems += 0 if ok else 1
+        if missing:
+            print("  → alle fehlenden auf einmal: python -m jarvis_core.setup_models")
     vb = cfg.voice.get("voicebox_url", "http://127.0.0.1:17493")
     try:
         r = requests.get(vb.rstrip("/") + "/profiles", timeout=2)

@@ -3,13 +3,19 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Optional
 
+from .. import location
 from . import github, weather
 
 log = logging.getLogger("jarvis.briefing")
+
+SOURCE_TIMEOUT_S = 12
+BRIEFING_BUDGET_S = 20            # Gesamtzeit fürs Wetter samt Ersatz aus dem Zwischenspeicher
+FALLBACK_WEATHER_TIMEOUT_S = 6
 
 _WEEKDAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"]
 _MONTHS = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli", "August",
@@ -28,24 +34,56 @@ class BriefingService:
         self.cfg = cfg
         self.sysmon = sysmon
 
+    @staticmethod
+    def _weather_at(place, **kw):
+        w = weather.today(place.lat, place.lon, **kw)
+        return {**w, "ort": place.name} if w else None  # ort None: „An Ihrem Standort …“
+
+    def _place_weather(self):
+        """Ort bestimmen und Wetter holen (im Thread-Pool, Ortung kann dauern) -> (Ort bekannt, Wetter|None)."""
+        place = location.resolve(self.cfg)
+        if place is None:
+            return False, None
+        return True, self._weather_at(place)
+
+    def _weather_fallback(self, deadline: float):
+        """Ortung/Wetter zu langsam (etwa erste Ortung nach der Nacht): Ort gilt nicht als unbekannt.
+        Zwischenspeicher bis 24 h nutzen, sonst „Wetter gerade nicht erreichbar“."""
+        if self.cfg.briefing.weather_auto and not location.has_fixed_place(self.cfg):
+            cached = location.cached_place()
+            left = min(FALLBACK_WEATHER_TIMEOUT_S, deadline - time.monotonic())
+            if cached and 0 <= cached[1] < location.FALLBACK_MAX_AGE_S and left > 0.5:
+                return True, self._weather_at(cached[0], timeout=left)
+        return True, None
+
     def collect(self) -> dict[str, Any]:
         b = self.cfg.briefing
         token = os.environ.get("JARVIS_GITHUB_TOKEN")
-        with ThreadPoolExecutor(max_workers=4) as ex:
+        deadline = time.monotonic() + BRIEFING_BUDGET_S
+        ex = ThreadPoolExecutor(max_workers=4)
+        try:
             tasks = {
-                "weather": ex.submit(weather.today, b.weather_lat, b.weather_lon),
-                "issues": ex.submit(github.open_issues, b.github_repo, token, b.github_issue_limit),
+                "weather": ex.submit(self._place_weather),
                 "mails": ex.submit(self._mails),
                 "events": ex.submit(self._events),
             }
+            if b.github_repo:
+                tasks["issues"] = ex.submit(github.open_issues, b.github_repo, token, b.github_issue_limit)
+            try:
+                place_weather = tasks.pop("weather").result(timeout=SOURCE_TIMEOUT_S)
+            except Exception as exc:  # noqa: BLE001 — nur der Typ: Meldungen könnten Koordinaten enthalten
+                log.warning("Ortung/Wetter fürs Briefing zu langsam oder fehlgeschlagen: %s", type(exc).__name__)
+                place_weather = None
             results = {k: self._safe(f) for k, f in tasks.items()}
-        w = results["weather"]
-        if w:
-            w = {**w, "ort": b.weather_ort}
+        finally:  # nicht auf langsame Quellen (z. B. erste Ortung) warten; sie laufen im Hintergrund aus
+            ex.shutdown(wait=False, cancel_futures=True)
+        place_known, w = place_weather or self._weather_fallback(deadline)
         return {
             "datetime": _now_text(),
             "weather": w,
-            "issues": results["issues"],
+            "place_known": place_known,
+            "place_hint": None if place_known else location.unknown_hint(self.cfg),
+            "issues": results.get("issues"),
             "mails": results["mails"],
             "events": results["events"],
             "calendar": self._calendar() is not None,
@@ -77,7 +115,7 @@ class BriefingService:
     @staticmethod
     def _safe(future):
         try:
-            return future.result(timeout=12)
+            return future.result(timeout=SOURCE_TIMEOUT_S)
         except Exception as exc:  # noqa: BLE001
             log.warning("Briefing-Quelle fehlgeschlagen: %s", exc)
             return None
@@ -90,10 +128,13 @@ def build_script(data: dict) -> list[str]:
 
     w = data.get("weather")
     if w:
-        s.append(f"In {w.get('ort', 'Ihrer Region')} ist es {w['temp_now']} Grad und {w['text']}, "
+        where = f"In {w['ort']}" if w.get("ort") else "An Ihrem Standort"
+        s.append(f"{where} ist es {w['temp_now']} Grad und {w['text']}, "
                  f"Höchstwert {w['temp_max']}, Tiefstwert {w['temp_min']} Grad.")
-    else:
+    elif data.get("place_known", True):
         s.append("Das Wetter erreiche ich gerade nicht, Sir.")
+    else:
+        s.append(data.get("place_hint") or location.GENERIC_HINT)
 
     events = data.get("events")
     if events:
@@ -121,7 +162,9 @@ def build_script(data: dict) -> list[str]:
             s.append(f"Von {m['sender']}: {m['subject']}.")
 
     issues = data.get("issues")
-    if issues is None:
+    if issues is None and "repo" in data and not data["repo"]:
+        pass  # kein Repository eingerichtet: nichts zu berichten
+    elif issues is None:
         s.append("Zu GitHub erreiche ich gerade nichts, Sir.")
     elif not issues:
         s.append("Im Repository sind keine offenen Punkte.")

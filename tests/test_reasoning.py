@@ -82,8 +82,8 @@ def test_on_off_and_explicit_heavy():
 
 def test_configuration_roundtrip_and_yaml_booleans(tmp_path):
     p = tmp_path / "cfg.yaml"
-    p.write_text('profile: mac\nreasoning:\n  mode: on\n  max_tokens: 1024\n  timeout_s: 60\n'
-                 'profiles:\n  mac:\n    reasoning: custom-local\n')
+    p.write_text('profile: large\nreasoning:\n  mode: on\n  max_tokens: 1024\n  timeout_s: 60\n'
+                 'profiles:\n  large:\n    reasoning: custom-local\n')
     cfg = config.load(p)
     assert cfg.reasoning == ReasoningConfig("on", 1024, 60)
     assert cfg.profile.reasoning == "custom-local"

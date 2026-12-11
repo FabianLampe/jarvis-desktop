@@ -31,6 +31,8 @@ FORECAST = {"daily": {"weather_code": [63, 0, 0], "temperature_2m_max": [9.4, 22
 
 def test_advice_questions_use_fast_path_and_add_advice(tmp_path, monkeypatch):
     monkeypatch.setattr(wt.requests, "get", lambda *a, **k: Resp(FORECAST))
+    # Standort nie wirklich orten (config.yaml: weather.auto) — fester Ort für diesen Test.
+    monkeypatch.setattr(wt.location, "resolve", lambda cfg, **k: wt.location.Place(53.08, 8.8, "Bremen", "system"))
     for q in ("Brauche ich heute eine Jacke?", "Brauche ich einen Schirm?", "Was soll ich heute anziehen?"):
         assert fast_path(q)[0]["args"]["advice"] is True
     assert "advice" not in fast_path("Wie ist das Wetter heute")[0]["args"]

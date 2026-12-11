@@ -12,7 +12,11 @@ from .registry import ALLOW, CONFIRM, Assessment, Tool, ToolError
 
 
 def github(ctx, a):
-    name = str(a.get("repo") or ctx.cfg.briefing.github_repo)
+    name = a.get("repo") or ctx.cfg.briefing.github_repo
+    if not name:
+        raise ToolError("Kein GitHub-Repo angegeben, Sir — bitte owner/name nennen oder "
+                        "briefing.github_repo in config.local.yaml eintragen.")
+    name = str(name)
     if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", name):
         raise ToolError("repo muss owner/name sein")
     action = a.get("action", "issues")

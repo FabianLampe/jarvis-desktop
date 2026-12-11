@@ -37,5 +37,6 @@ def today(lat: float, lon: float, timeout: float = 6.0) -> Optional[dict]:
             "code": code, "text": _CODES.get(code, "wechselhaft"),
         }
     except Exception as exc:  # noqa: BLE001
-        log.warning("Wetter nicht abrufbar: %s", exc)
+        # Nur der Fehlertyp: requests-Meldungen enthalten die URL samt latitude/longitude.
+        log.warning("Wetter nicht abrufbar: %s", type(exc).__name__)
         return None

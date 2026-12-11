@@ -305,3 +305,18 @@ echte Prozesse (`tests/conftest.py` sperrt `mac_script._spawn`).
   antwortest“, „Ich mag Kaffee, mach mir einen“). Solche Vorlieben gehören mit „Merk dir, dass …“ gespeichert. Dubletten werden übersprungen;
   Themen mit nur einem Wert (Name, Wohnort, Herkunft, Beruf, Studium, Lieblings-X) ersetzen den älteren Eintrag.
   Das Panel zeigt „Gemerkt: …“ bzw. „Gemerkt (aktualisiert): …“.
+
+### Hilfs-App „Jarvis Standort“ (macOS)
+
+macOS vergibt die Ortungsfreigabe nur an App-Bundles (nicht an Terminal-Prozesse, nicht über AppleScript).
+`jarvis_core/platform/mac_location/` baut daher `Jarvis Standort.app` im Jarvis-Datenordner
+(Bundle-ID `local.jarvis.standort`, `LSUIElement`, ad-hoc signiert): ein kleiner kompilierter Starter (`launcher`)
+liest `Resources/python` und `Resources/script` und startet `locate.py` (CoreLocation, Reverse-Geocoding) mit dem
+Python von Jarvis. `ensure_app` baut nur neu, wenn der Python-Pfad abweicht oder etwas fehlt (mit `clang`, sonst wird der
+vorkompilierte `launcher` kopiert); `run_app` startet per `open -W -g -n` und liest das JSON. Ein Shell-Skript als
+`CFBundleExecutable` startet nicht (Fehler -10669) – es muss ein Binary sein. Starter neu bauen (universal):
+
+```
+cd jarvis_core/platform/mac_location
+clang -O2 -arch arm64 -arch x86_64 -o launcher launcher.c   # lipo -info launcher: x86_64 arm64
+```

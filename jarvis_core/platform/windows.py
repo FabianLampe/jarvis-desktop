@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
+import logging
 import os
 import subprocess
 from pathlib import Path
 from typing import Optional
 
 from .base import PlatformAdapter, PlatformError
+
+log = logging.getLogger(__name__)
 
 _CREATE_NO_WINDOW = 0x08000000
 _CREATE_NEW_PROCESS_GROUP = 0x00000200
@@ -73,6 +77,32 @@ class WindowsAdapter(PlatformAdapter):
 
     def clipboard_set(self, text: str) -> None:
         subprocess.run(["clip"], input=text, text=True, timeout=5, check=True)
+
+    def locate(self, timeout_s: float = 30) -> Optional[dict]:
+        """Standort über WinRT (Windows-Ortungsdienst). Nur None bei Fehler; Koordinaten nie ins Log."""
+        try:
+            from winrt.windows.devices.geolocation import Geolocator  # pyright: ignore[reportMissingImports]
+        except ImportError:
+            log.debug("Windows-Ortung: winrt nicht installiert")
+            return None
+        try:
+            geolocator = Geolocator()
+            geolocator.desired_accuracy_in_meters = 100
+
+            async def _fetch():
+                return await asyncio.wait_for(geolocator.get_geoposition_async(), timeout_s)
+
+            pos = asyncio.run(_fetch())
+            coord = pos.coordinate
+            return {"lat": float(coord.point.position.latitude),
+                    "lon": float(coord.point.position.longitude),
+                    "accuracy_m": float(coord.accuracy),
+                    "name": None}
+        except asyncio.TimeoutError:
+            log.warning("Windows-Ortung: Zeitüberschreitung")
+        except Exception as exc:  # Zugriff verweigert, Dienst aus, laufende Event-Loop … (nur Typ, nie Koordinaten)
+            log.warning("Windows-Ortung nicht verfügbar: %s", type(exc).__name__)
+        return None
 
     def chrome_candidates(self) -> list[str]:
         return [r"C:\Program Files\Google\Chrome\Application\chrome.exe"]
